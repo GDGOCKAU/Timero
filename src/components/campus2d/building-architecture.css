@@ -1,0 +1,18 @@
+.architecture-new-floor { animation: architecture-floor-in .82s ease-out both; }
+.architecture-rising-roof { animation: architecture-roof-up .82s cubic-bezier(.2,.65,.3,1) both; }
+.architecture-particles { animation: architecture-sparks .92s ease-out both; }
+@keyframes architecture-floor-in {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes architecture-roof-up { from { transform: translateY(var(--roof-rise)); } to { transform: translateY(0); } }
+@keyframes architecture-sparks {
+  0%, 25% { opacity: 0; transform: translateY(8px); }
+  42% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-21px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .architecture-new-floor, .architecture-rising-roof, .architecture-particles { animation: none; }
+  .architecture-particles { display: none; }
+}
+.building-preview-map { display: block; width: 100%; max-height: min(55vh, 520px); margin-top: 16px; }

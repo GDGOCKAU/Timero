@@ -1,0 +1,125 @@
+ .gdg-world-map-section {
+  width: 100%;
+  color: #111827;
+  font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+}
+.gdg-world-map-heading {
+  display:flex; align-items:flex-end; justify-content:space-between; gap:24px;
+  margin: 0 0 14px;
+}
+.gdg-world-eyebrow { color:#64748b; font-size:11px; font-weight:800; letter-spacing:.16em; }
+.gdg-world-map-heading h2 { margin:7px 0 5px; font-size:clamp(22px,2.5vw,30px); letter-spacing:-.045em; font-weight:800; }
+.gdg-world-map-heading p { margin:0; color:#64748b; font-size:14px; }
+.gdg-world-total { display:flex; flex-direction:column; align-items:flex-end; padding:10px 16px; border:1px solid #e5eaf0; border-radius:16px; background:#fff; box-shadow:0 5px 18px #0f172a08; white-space:nowrap; }
+.gdg-world-total strong { font-size:24px; line-height:1.1; }
+.gdg-world-total span { color:#64748b; font-size:11px; }
+.gdg-world-map-frame {
+  position:relative; width:100%; overflow:hidden; border-radius:24px;
+  background:radial-gradient(ellipse at 50% 42%, #f6fbf3 0%, #f9fbfd 57%, #fff 100%);
+  border:1px solid #edf0f3; box-shadow:0 16px 42px rgba(15,23,42,.07);
+}
+.gdg-world-map-svg { display:block; width:100%; height:auto; min-height:340px; }
+.world-building { cursor:pointer; transform-box:fill-box; transform-origin:center; transition:filter .2s ease, opacity .2s ease; }
+.world-building:hover { filter:drop-shadow(0 8px 7px rgba(15,23,42,.16)); }
+.world-building:focus-visible { outline:none; filter:drop-shadow(0 0 5px #3987f5); }
+.world-building.is-celebrating { animation: world-pop 0.75s ease; }
+.floor-rise { animation: floor-rise 0.9s ease; transform-origin: center bottom; }
+@keyframes floor-rise {
+  0% { transform: translateY(12px); opacity: 0.3; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.campus-env { cursor: pointer; }
+.campus-env:hover { filter: drop-shadow(0 4px 6px rgba(15,23,42,.12)); }
+.campus-devu { cursor: pointer; }
+.campus-devu:hover { filter: drop-shadow(0 6px 8px rgba(15,23,42,.14)); }
+.devu-complete { animation: devu-glow 2.4s ease-in-out infinite; }
+@keyframes devu-glow {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent); }
+  50% { filter: drop-shadow(0 0 10px rgba(66,133,244,.35)); }
+}
+.tree-sway { transform-box: fill-box; transform-origin: center bottom; animation: tree-sway 4.5s ease-in-out infinite; }
+@keyframes tree-sway {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(2deg); }
+}
+.fountain-spray { animation: fountain-spray 2.2s ease-in-out infinite; }
+@keyframes fountain-spray {
+  0%, 100% { transform: translateY(0); opacity: 0.65; }
+  50% { transform: translateY(-5px); opacity: 1; }
+}
+.gdg-world-map-zoom { transform-origin: center center; transition: transform 0.2s ease; }
+.gdg-world-zoom {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid #e5eaf0;
+  border-radius: 14px;
+  background: #fff;
+}
+.gdg-world-zoom button {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #e5eaf0;
+  background: #f8f9fa;
+  font-weight: 800;
+  cursor: pointer;
+}
+html[data-theme='dark'] .gdg-world-map-frame {
+  background: var(--card);
+  border-color: var(--line);
+}
+html[data-theme='dark'] .gdg-map-label,
+html[data-theme='dark'] .gdg-world-zoom { background: var(--card); color: var(--text); border-color: var(--line); }
+html[data-theme='dark'] .gdg-world-zoom button { background: var(--sidebar); color: var(--text); border-color: var(--line); }
+@keyframes world-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+.gdg-world-map-labels { position:absolute; inset:0; pointer-events:none; }
+.gdg-map-label {
+  position:absolute; width:clamp(150px,23%,245px); padding:11px 13px 10px; border:1px solid #e4e9ef;
+  border-radius:15px; background:rgba(255,255,255,.94); box-shadow:0 8px 22px rgba(15,23,42,.10);
+  text-align:left; font:inherit; pointer-events:auto; cursor:pointer; color:#111827;
+  transition:transform .18s ease, box-shadow .18s ease;
+}
+.gdg-map-label:hover { transform:translateY(-3px); box-shadow:0 12px 26px rgba(15,23,42,.14); }
+.gdg-map-label-tech { left:3.5%; top:22%; }
+.gdg-map-label-media { right:3.5%; top:22%; }
+.gdg-map-label-pr { left:3.5%; bottom:17%; }
+.gdg-map-label-cm { right:3.5%; bottom:17%; }
+.gdg-map-label-top,.gdg-map-label-bottom { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.gdg-map-label-top strong { font-size:clamp(11px,1.2vw,14px); font-weight:800; }
+.gdg-map-label-top i { color:#64748b; font-size:10px; font-style:normal; white-space:nowrap; }
+.gdg-map-progress { display:block; height:6px; margin:9px 0 6px; overflow:hidden; border-radius:99px; background:#edf0f3; }
+.gdg-map-progress span { display:block; height:100%; border-radius:99px; background:var(--department); }
+.gdg-map-label-bottom { color:#64748b; font-size:11px; font-weight:600; }
+.gdg-map-label-bottom b { color:var(--department); font-size:11px; }
+.gdg-world-map-legend { display:flex; flex-wrap:wrap; gap:12px 22px; padding:13px 4px 0; color:#64748b; font-size:12px; }
+.gdg-world-map-legend span { display:flex; align-items:center; gap:7px; }
+.gdg-world-map-legend i { width:9px; height:9px; border-radius:50%; }
+@media (max-width:700px) {
+  .gdg-world-map-heading { align-items:flex-start; }
+  .gdg-world-total { padding:8px 11px; }
+  .gdg-world-map-svg { min-height:250px; }
+  .gdg-map-label { width:34%; padding:7px 8px; border-radius:10px; }
+  .gdg-map-label-tech,.gdg-map-label-media { top:18%; }
+  .gdg-map-label-pr,.gdg-map-label-cm { bottom:12%; }
+  .gdg-map-label-top strong { font-size:9px; }
+  .gdg-map-label-top i { font-size:8px; }
+  .gdg-map-label-bottom { font-size:9px; }
+  .gdg-map-progress { height:4px; margin:5px 0 4px; }
+}
+@media (max-width:460px) {
+  .gdg-map-label { width:37%; padding:6px; }
+  .gdg-map-label-tech { left:2%; top:15%; }
+  .gdg-map-label-media { right:2%; top:15%; }
+  .gdg-map-label-pr { left:2%; bottom:8%; }
+  .gdg-map-label-cm { right:2%; bottom:8%; }
+  .gdg-map-label-top strong { font-size:8px; }
+  .gdg-map-label-top i { display:none; }
+  .gdg-map-label-bottom { font-size:8px; }
+  .gdg-world-map-heading p { max-width:220px; }
+}
