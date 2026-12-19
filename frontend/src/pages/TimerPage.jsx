@@ -1,107 +1,378 @@
-import { useState } from 'react'
-import { DURATIONS } from '../data/config'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowsInIcon, ArrowsOutIcon, CheckIcon, ClockIcon, CoffeeIcon, CrosshairIcon, PauseIcon, PlayIcon,
+  SlidersHorizontalIcon, SparkleIcon, SquareIcon, StarIcon, TimerIcon,
+} from '@phosphor-icons/react'
+import { AccessMessage } from '../components/AccessMessage'
+import { BrandRule, PointsSummary, StudyHeader } from '../components/StudyHeader'
+import { GdgLogo } from '../components/GdgLogo'
 import { useStudy } from '../state/StudyProvider'
-import { useWorld } from '../state/WorldProvider'
-import { formatStopwatch, formatStudyTime, personalStudyProgress } from '../state/studyLogic'
+import { clockTime, focusModes, maxSeconds, readTimerSetting, writeTimerSetting } from './timerSettings'
+import { useStudyBreak } from './useStudyBreak'
 
-const maxSeconds = 2147483647
+const durations = [10, 30, 50]
+const modes = [['timer', ClockIcon], ['pomodoro', TimerIcon], ['deep', CrosshairIcon], ['breakBlock', CoffeeIcon]]
+const breakOptions = [[focusModes.pomodoro.rest, 'shortBreak'], [focusModes.deep.rest, 'longBreak']]
+const standaloneBreakKey = 'timero:standalone-break'
+const maxHours = Math.floor(maxSeconds / 3600)
 
-export function TimerPage() {
+function constrainDurationPart(value, max) {
+  if (value === '') return value
+  return String(Math.min(max, Math.max(0, Math.trunc(Number(value)))))
+}
+
+export function TimerPage(props) {
   const study = useStudy()
-  const { balance } = useWorld()
-  const { todayMinutes, totalMinutes, streak } = study.stats
-  const progress = personalStudyProgress(totalMinutes)
-  const nextLevel = progress.level + 1
+  return <StudyTimer key={study.memberId ?? 'guest'} study={study} {...props} />
+}
+
+function StudyTimer({ study, t, language, toggleLanguage }) {
+  const sessionKey = study.memberId ? 'timero:session:' + study.memberId : null
+  const breakKey = study.memberId ? 'timero:break:' + study.memberId : null
+  const [sessionDetails, setSessionDetails] = useState(() => readTimerSetting(sessionKey))
+  const [mode, setMode] = useState(() => {
+    if (readTimerSetting(standaloneBreakKey)) return 'breakBlock'
+    const savedBreak = readTimerSetting(breakKey)
+    if (focusModes[study.active?.mode]) return study.active.mode
+    return savedBreak ? savedBreak.mode ?? 'pomodoro' : sessionDetails?.mode ?? 'timer'
+  })
+  const [breakMinutes, setBreakMinutes] = useState(() => readTimerSetting(standaloneBreakKey)?.minutes ?? breakOptions[0][0])
   const [duration, setDuration] = useState(10)
-  const [customDuration, setCustomDuration] = useState('30')
-  const [unit, setUnit] = useState('minutes')
-  const custom = duration === 'custom'
-  const plannedSeconds = custom ? Number(customDuration) * (unit === 'hours' ? 3600 : 60) : duration * 60
-  const validDuration = Number.isInteger(plannedSeconds) && plannedSeconds > 0 && plannedSeconds <= maxSeconds
+  const [hours, setHours] = useState('0')
+  const [minutes, setMinutes] = useState('30')
+  const [notice, setNotice] = useState(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [continuing, setContinuing] = useState(false)
+  const heading = useRef(null)
+  const surface = useRef(null)
   const status = study.active?.status
-  const remaining = study.active ? study.remainingMs : validDuration ? plannedSeconds * 1000 : 0
-  const displayMs = status === 'pending' ? study.active.elapsedMs : Math.ceil(remaining / 1000) * 1000
+  const program = focusModes[mode]
+  const breakSelected = mode === 'breakBlock'
+  const custom = mode === 'timer' && duration === 'custom'
+  const maxMinutes = Number(hours) === maxHours ? 0 : 59
+  const seconds = breakSelected ? breakMinutes * 60 : program ? program.work * 60
+    : custom ? Number(hours) * 3600 + Number(minutes) * 60 : duration * 60
+  const validCustom = Number.isInteger(Number(hours)) && Number(hours) >= 0 && Number(hours) <= maxHours
+    && Number.isInteger(Number(minutes)) && Number(minutes) >= 0 && Number(minutes) <= maxMinutes
+  const valid = seconds >= 60 && seconds <= maxSeconds && (!custom || validCustom)
+  const localDetails = study.active && sessionDetails?.id === study.active.id ? sessionDetails : null
+  const activeMode = focusModes[study.active?.mode] ? study.active.mode : localDetails?.mode ?? 'timer'
+  const plannedMs = study.active?.plannedMs ?? localDetails?.totalMs
+  const finished = status === 'pending' && plannedMs && study.active.elapsedMs >= plannedMs
+  const completedMode = finished && focusModes[activeMode] ? activeMode : null
+  const serverBreak = study.active?.break
+  const checkpoint = study.active?.checkpoint
+  const changeRest = checkpoint ? study.changeCheckpoint : study.changeBreak
+  // Sessions started before server-managed breaks can finish using their saved local state.
+  const legacyRest = useStudyBreak(breakKey, {
+    sessionId: completedMode && !serverBreak ? study.active.id : null, mode: completedMode,
+  })
+  const rest = serverBreak ? {
+    active: serverBreak.status === 'running' || serverBreak.status === 'paused',
+    paused: serverBreak.status === 'paused', readyToStart: serverBreak.status === 'ready',
+    total: serverBreak.durationMs, remaining: study.breakRemainingMs,
+    start: () => changeRest('start'), pause: () => changeRest('pause'), resume: () => changeRest('resume'),
+  } : legacyRest
+  const standaloneBreak = useStudyBreak(standaloneBreakKey, { standalone: true, minutes: breakMinutes })
+  const usingStandalone = !status && (standaloneBreak.active || standaloneBreak.complete)
+  const shownBreak = usingStandalone ? standaloneBreak : rest
+  const phase = continuing ? 'cycle-ready'
+    : usingStandalone && shownBreak.complete ? 'break-complete'
+      : shownBreak.active && (completedMode || checkpoint || !status) ? 'break'
+        : checkpoint ? (rest.readyToStart ? 'checkpoint' : 'checkpoint-ready')
+          : completedMode ? (rest.readyToStart ? 'break-ready' : 'cycle-ready')
+            : status === 'pending' ? 'review' : status ? 'focus' : 'setup'
+  const inSession = phase !== 'setup'
 
-  return <main className="page study-timer-page">
-    <section className="card study-timer-card">
-      <section className="study-progress" aria-label="Personal study progress">
-        <div className="study-progress-top">
-          <div className="study-level">
-            <span className="study-level-icon" aria-hidden="true">
-              <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-                <circle cx="12" cy="8.5" r="5.2" /><path d="m8.3 12.2-1.4 9 5.1-3.1 5.1 3.1-1.4-9" />
-              </svg>
-            </span>
-            <div><h2>Level {progress.level}</h2><p>Personal study progress</p></div>
-          </div>
-          <div className="study-total"><strong>{formatStudyTime(progress.totalMinutes)}</strong><p>Total study time</p></div>
-        </div>
-        <div className="study-progress-line">
-          <span id="study-next-level">Progress to Level {nextLevel}</span><strong>{progress.percent}%</strong>
-        </div>
-        <div className="progress study-progress-track" role="progressbar" aria-labelledby="study-next-level"
-          aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
-          <span style={{ width: `${progress.ratio * 100}%`, '--bar': 'var(--blue-bright)' }} />
-        </div>
-        <div className="study-progress-line study-progress-detail">
-          <span>{formatStudyTime(progress.minutesIntoLevel)} / {formatStudyTime(progress.minutesPerLevel)}</span>
-          <span>{formatStudyTime(progress.remainingMinutes)} to next level</span>
-        </div>
-      </section>
+  useEffect(() => {
+    if (inSession) heading.current?.focus({ preventScroll: true })
+  }, [inSession, phase])
 
-      <div className="study-clock">
-        <h1>Study Timer</h1>
-        <p>Every minute helps your world grow.</p>
-        <p className="study-clock-digits" role="timer">{formatStopwatch(displayMs).replaceAll(':', ' : ')}</p>
-        <p>Hours · Minutes · Seconds</p>
-        {!status ? <form className="study-timer-setup" onSubmit={event => {
-          event.preventDefault()
-          if (validDuration) void study.startSession(plannedSeconds)
-        }}>
-          <fieldset className="study-timer-duration" disabled={study.working}>
-            <legend>Study duration</legend>
-            <div className="study-timer-actions">
-              {DURATIONS.map(preset => <button type="button" className="btn btn-secondary" key={preset}
-                aria-pressed={duration === preset} onClick={() => setDuration(preset)}>{preset} min</button>)}
-              <button type="button" className="btn btn-secondary" aria-pressed={custom}
-                onClick={() => setDuration('custom')}>Custom</button>
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === surface.current)
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
+
+  useEffect(() => {
+    if (!sessionKey) return
+    function sync(event) {
+      if (event.key === sessionKey) setSessionDetails(readTimerSetting(sessionKey))
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [sessionKey])
+
+  useEffect(() => {
+    if (!inSession && !study.working && fullscreen) void document.exitFullscreen().catch(() => {})
+  }, [inSession, study.working, fullscreen])
+
+  function openFullscreen() {
+    if (document.fullscreenEnabled && !document.fullscreenElement) {
+      void surface.current?.requestFullscreen().catch(() => {})
+    }
+  }
+
+  function changeHours(event) {
+    const value = constrainDurationPart(event.target.value, maxHours)
+    setHours(value)
+    if (Number(value) === maxHours) setMinutes('0')
+  }
+
+  async function startFocus(durationSeconds, nextMode) {
+    const result = await study.startSession(durationSeconds, nextMode)
+    if (result?.session?.status !== 'running') return
+    setNotice(null)
+    setMode(result.session.mode ?? nextMode)
+  }
+
+  function start(event) {
+    event.preventDefault()
+    if (breakSelected) {
+      setNotice(null)
+      standaloneBreak.start()
+      return
+    }
+    if (!valid || study.working || !study.ready) return
+    void startFocus(seconds, mode)
+  }
+
+  async function finish(action) {
+    const result = await study.changeSession(action)
+    if (!result || (action === 'save' && result.session?.status !== 'saved')) return
+    setSessionDetails(null)
+    writeTimerSetting(sessionKey, null)
+    if (completedMode) {
+      setMode(completedMode)
+      if (!serverBreak) legacyRest.clear()
+    }
+    setNotice(action === 'save' ? { kind: 'saved', points: result.session.points } : { kind: 'discarded' })
+    return true
+  }
+
+  async function continueCycle() {
+    if (continuing || study.working || !completedMode) return
+    if (serverBreak) {
+      const result = await study.continueCycle()
+      if (result?.session?.status === 'running') {
+        setMode(result.session.mode)
+        setNotice(null)
+      }
+      return
+    }
+    setContinuing(true)
+    try {
+      if (await finish('save')) await startFocus(focusModes[completedMode].work * 60, completedMode)
+    } finally {
+      setContinuing(false)
+    }
+  }
+
+  if (inSession) {
+    const onBreak = phase === 'break'
+    const breakReady = phase === 'break-ready'
+    const cycleReady = phase === 'cycle-ready'
+    const standaloneComplete = phase === 'break-complete'
+    const review = phase === 'review'
+    const hourlyPrompt = phase === 'checkpoint'
+    const hourlyBreakComplete = phase === 'checkpoint-ready'
+    const paused = onBreak ? shownBreak.paused : status === 'paused'
+    const title = cycleReady || hourlyBreakComplete ? t.readyToContinue
+        : standaloneComplete ? t.breakComplete : onBreak ? (paused ? t.restPaused : t.rest)
+          : breakReady || finished ? t.complete : review ? t.ended : paused ? t.paused : t.working
+    const restStage = onBreak || breakReady || cycleReady || standaloneComplete || hourlyBreakComplete
+    const milliseconds = breakReady ? rest.total : cycleReady || standaloneComplete || hourlyBreakComplete ? 0 : onBreak ? shownBreak.remaining
+      : review ? study.active.elapsedMs : study.remainingMs
+    const total = restStage ? shownBreak.total : plannedMs
+    const settling = study.checkpointDue || milliseconds === 0 && (phase === 'focus' && status === 'running'
+      || onBreak && serverBreak?.status === 'running')
+    const busy = study.working || continuing
+
+    return <div className="timer-app" ref={surface}>
+      <main className="focus-view" data-phase={phase} data-scene={restStage ? 'break' : 'focus'} data-paused={paused}>
+        <FocusBackdrop emblem calm={restStage} />
+        {document.fullscreenEnabled && <button className="header-button focus-fullscreen" type="button"
+          onClick={fullscreen ? () => document.exitFullscreen().catch(() => {}) : openFullscreen}
+          aria-label={fullscreen ? t.exitFullscreen : t.enterFullscreen}>
+          {fullscreen ? <ArrowsInIcon aria-hidden="true" /> : <ArrowsOutIcon aria-hidden="true" />}
+        </button>}
+        <div className="focus-content">
+          {!hourlyPrompt && <h1 className="focus-status" ref={heading} tabIndex={-1}><i aria-hidden="true" />{title}</h1>}
+          <FocusClock milliseconds={milliseconds} total={total} t={t} review={review} ring={restStage} />
+          {review && <p className="review-prompt">{t.review}</p>}
+          {hourlyPrompt ? <section className="hourly-reminder" role="dialog"
+            aria-labelledby="hourly-reminder-milestone hourly-reminder-heading" aria-describedby="hourly-reminder-prompt">
+            <div className="hourly-reminder-intro">
+              <span className="hourly-reminder-icon"><SparkleIcon weight="duotone" aria-hidden="true" /></span>
+              <div>
+                <p id="hourly-reminder-milestone" className="hourly-reminder-milestone">{t.hourOfFocus}</p>
+                <h1 id="hourly-reminder-heading" ref={heading} tabIndex={-1}>{t.hourlyBreakTitle}</h1>
+                <p id="hourly-reminder-prompt" className="hourly-reminder-prompt">{t.hourlyBreakPrompt}</p>
+              </div>
             </div>
-            {custom && <div className="study-timer-custom">
-              <label>Duration <input type="number" min="1" max={Math.floor(maxSeconds / (unit === 'hours' ? 3600 : 60))}
-                step="1" required value={customDuration} onChange={event => setCustomDuration(event.target.value)} /></label>
-              <label>Unit <select value={unit} onChange={event => setUnit(event.target.value)}>
-                <option value="minutes">Minutes</option>
-                <option value="hours">Hours</option>
-              </select></label>
-            </div>}
-          </fieldset>
-          <button type="submit" className="btn btn-primary study-clock-button"
-            disabled={!study.ready || !validDuration || study.working}>Start Studying</button>
-        </form> : status === 'pending' ? <>
-          <p role="status">Time studied. Save or discard this session.</p>
-          <div className="study-timer-actions">
-            <button type="button" className="btn btn-primary study-clock-button"
-              onClick={() => study.changeSession('save')} disabled={study.working}>Save Session</button>
-            <button type="button" className="btn btn-secondary study-clock-button"
-              onClick={() => study.changeSession('discard')} disabled={study.working}>Discard</button>
-          </div>
-        </> : <div className="study-timer-actions">
-          <button type="button" className="btn btn-primary study-clock-button"
-            onClick={() => study.changeSession(status === 'paused' ? 'resume' : 'pause')}
-            disabled={study.working}>{status === 'paused' ? 'Resume Studying' : 'Stop Studying'}</button>
-          <button type="button" className="btn btn-secondary study-clock-button"
-            onClick={() => study.changeSession('end')} disabled={study.working}>End Session</button>
-        </div>}
-        {(study.error || study.completion) && <p className="study-clock-result" role="status">
-          {study.error ? study.error.message : `Saved ${formatStopwatch(study.completion.elapsedMinutes * 60000)} · +${study.completion.points} pts`}
-        </p>}
-      </div>
+            <div className="session-actions hourly-reminder-actions">
+              <button className="timer-button primary" type="button" disabled={busy} onClick={() => study.changeCheckpoint('continue')}>
+                <PlayIcon weight="fill" />{t.continueFocus}
+              </button>
+              <button className="timer-button secondary" type="button" disabled={busy} onClick={rest.start}>
+                <CoffeeIcon weight="bold" />{t.takeBreak(rest.total / 60000)}
+              </button>
+            </div>
+          </section> : <div className="session-actions">
+            {hourlyBreakComplete ? <button className="timer-button primary" type="button" disabled={busy} onClick={() => study.changeCheckpoint('continue')}>
+              <PlayIcon weight="fill" />{t.continueFocus}
+            </button> : breakReady ? <button className="timer-button primary" type="button" disabled={busy} onClick={rest.start}>
+              <CoffeeIcon weight="bold" />{t.takeBreak(rest.total / 60000)}
+            </button> : cycleReady ? <>
+              <button className="timer-button primary" type="button" disabled={busy} onClick={continueCycle}>
+                <PlayIcon weight="fill" />{t.continueCycle}
+              </button>
+              <button className="timer-button secondary" type="button" disabled={busy} onClick={() => finish('save')}>
+                <SquareIcon weight="fill" />{t.end}
+              </button>
+            </> : standaloneComplete ? <button className="timer-button primary" type="button" onClick={standaloneBreak.clear}>
+              <CheckIcon />{t.backToTimer}
+            </button> : review ? <>
+              <button className="timer-button primary" type="button" disabled={busy} onClick={() => finish('save')}>
+                <CheckIcon />{t.save}
+              </button>
+              <button className="timer-button secondary" type="button" disabled={busy} onClick={() => finish('discard')}>
+                {t.discard}
+              </button>
+            </> : <>
+              <button className="timer-button primary" type="button" disabled={busy || settling} onClick={() => {
+                if (onBreak) paused ? shownBreak.resume() : shownBreak.pause()
+                else void study.changeSession(paused ? 'resume' : 'pause')
+              }}>
+                {paused ? <PlayIcon weight="fill" /> : <PauseIcon weight="fill" />}{paused ? t.resume : t.pause}
+              </button>
+              {(!onBreak || (!completedMode && !checkpoint)) && <button className="timer-button secondary" type="button" disabled={busy || settling}
+                onClick={onBreak ? shownBreak.end : () => study.changeSession('end')}>
+                <SquareIcon weight="fill" />{onBreak ? t.endBreak : t.end}
+              </button>}
+            </>}
+          </div>}
+          {settling && <p className="timer-message" role="status">{study.checkpointDue ? t.pausingForBreak : t.settling}</p>}
+          {study.error && !usingStandalone && (!onBreak || serverBreak) && <p className="timer-message" role="alert">{t.actionError}</p>}
+        </div>
+      </main>
+    </div>
+  }
 
-      <dl className="study-quick-stats">
-        <div><dt>Studied today</dt><dd>{formatStudyTime(todayMinutes)}</dd></div>
-        <div><dt>Study streak</dt><dd>{streak} {streak === 1 ? 'day' : 'days'}</dd></div>
-        <div><dt>Available study points</dt><dd>{balance} pts</dd></div>
-      </dl>
-    </section>
-  </main>
+  return <div className="timer-app" ref={surface}>
+    <StudyHeader t={t} language={language} toggleLanguage={toggleLanguage} />
+    <main className="timer-workspace">
+      <div className="timer-intro workspace-heading">
+        <div><BrandRule /><h1>{t.title}</h1><p>{t.description}</p></div>
+        <PointsSummary points={study.points} t={t} language={language} />
+      </div>
+      <div className="timer-layout">
+        <section className="timer-preview" aria-label={t.timer}>
+          <FocusBackdrop />
+          <div className="preview-top">
+            <span className="focus-status"><i aria-hidden="true" />{breakSelected ? t.readyForBreak : t.ready}</span>
+            <span className="preview-mode">{t[mode]}</span>
+          </div>
+          <FocusClock milliseconds={valid ? seconds * 1000 : 0} t={t} preview />
+        </section>
+        <form className="timer-setup" onSubmit={start}>
+          <h2>{t.setup}</h2>
+          <div className="mode-switch session-modes" role="group" aria-label={t.mode}>
+            {modes.map(([id, Icon]) => <button key={id} type="button"
+              aria-pressed={mode === id} onClick={() => setMode(id)}>
+              <Icon aria-hidden="true" />{t[id]}
+            </button>)}
+          </div>
+          {breakSelected ? <fieldset className="duration-field">
+            <legend>{t.breakDuration}</legend>
+            <div className="duration-grid">
+              {breakOptions.map(([value, label], index) => <button type="button" key={value} data-tone={index === 0 ? 3 : 0}
+                className="duration-choice break-choice" aria-pressed={breakMinutes === value} onClick={() => setBreakMinutes(value)}>
+                <span className="choice-caption"><strong>{value}</strong> <span>{t.min}</span><small>{t[label]}</small></span>
+                <span className="choice-mark" aria-hidden="true">{breakMinutes === value && <CheckIcon weight="bold" />}</span>
+              </button>)}
+            </div>
+          </fieldset> : program ? <fieldset className="duration-field">
+            <legend>{t.duration}</legend>
+            <div className="pomodoro-summary">
+              <div data-tone="0"><span>{t.focusBlock}</span><strong>{program.work} <small>{t.min}</small></strong></div>
+              <div data-tone="3"><span>{t.breakBlock}</span><strong>{program.rest} <small>{t.min}</small></strong></div>
+            </div>
+          </fieldset> : <fieldset className="duration-field">
+            <legend>{t.duration}</legend>
+            <div className="duration-grid">
+              {durations.map((value, index) => <button type="button" key={value} data-tone={index}
+                className="duration-choice" aria-pressed={duration === value} onClick={() => setDuration(value)}>
+                <span className="choice-caption"><strong>{value}</strong> <span>{t.min}</span></span>
+                <span className="choice-mark" aria-hidden="true">{duration === value && <CheckIcon weight="bold" />}</span>
+              </button>)}
+              <button className="duration-choice custom-choice" type="button" data-tone="3"
+                aria-pressed={custom} onClick={() => setDuration('custom')}>
+                <span className="choice-caption"><SlidersHorizontalIcon aria-hidden="true" /><strong>{t.custom}</strong></span>
+                <span className="choice-mark" aria-hidden="true">{custom && <CheckIcon weight="bold" />}</span>
+              </button>
+            </div>
+            {custom && <div className="custom-fields">
+              <div>
+                <label htmlFor="custom-hours">{t.hours}</label>
+                <input id="custom-hours" type="number" inputMode="numeric" min="0" max={maxHours} step="1"
+                  placeholder="0" value={hours} onChange={changeHours} />
+              </div>
+              <div>
+                <label htmlFor="custom-minutes">{t.minutes}</label>
+                <input id="custom-minutes" type="number" inputMode="numeric" min="0" max={maxMinutes} step="1"
+                  placeholder="0" value={minutes} disabled={maxMinutes === 0}
+                  onChange={event => setMinutes(constrainDurationPart(event.target.value, maxMinutes))} />
+              </div>
+            </div>}
+          </fieldset>}
+          <button className="timer-button primary start-button" disabled={!breakSelected && (!valid || !study.ready || study.working)} type="submit">
+            {breakSelected ? <CoffeeIcon weight="bold" /> : <PlayIcon weight="fill" />}{breakSelected ? t.startBreak : t.start}
+          </button>
+          {!breakSelected && <>
+            <p className="point-rule"><StarIcon aria-hidden="true" weight="fill" />{t.pointsRule}</p>
+            <AccessMessage error={study.error} ready={study.ready} retry={study.retry} t={t} />
+          </>}
+          {notice && <SessionNotice notice={notice} language={language} t={t} />}
+        </form>
+      </div>
+    </main>
+  </div>
+}
+
+function SessionNotice({ notice, language, t }) {
+  return <p className="timer-message session-notice" role="status">
+    {t[notice.kind]}
+    {notice.points > 0 && <span><StarIcon weight="fill" aria-hidden="true" />
+      +{notice.points.toLocaleString(language)} {t.pts}</span>}
+  </p>
+}
+
+function FocusBackdrop({ emblem = false, calm = false }) {
+  return <div className="focus-backdrop" aria-hidden="true">
+    {calm ? <><div className="break-aurora" /><div className="break-horizon" /></> : <div className="focus-lights" />}
+    <div className="focus-sparks">{Array.from({ length: 12 }, (_, index) => <i key={index} />)}</div>
+    {calm && <div className="break-stars">{Array.from({ length: 34 }, (_, index) => <i key={index}
+      style={{ '--x': `${(index * 37 + 13) % 97}%`, '--y': `${(index * 59 + 19) % 91}%` }} />)}</div>}
+    {emblem && <div className="focus-emblem"><GdgLogo size={112} /></div>}
+  </div>
+}
+
+function FocusClock({ milliseconds, total, t, preview = false, review = false, ring = false }) {
+  const remaining = clockTime(milliseconds, review ? Math.floor : Math.ceil)
+  const time = !review && total >= 3600000 && remaining.length === 5 ? '00:' + remaining : remaining
+  const parts = time.split(':')
+  const progress = total ? Math.min(1, milliseconds / total) : 1
+  const units = [t.hours, t.minutes, t.seconds].slice(-parts.length)
+  return <div className="focus-clock" data-preview={preview} data-parts={parts.length} data-wide={parts[0].length > 2}
+    data-ring={ring} style={{ '--focus-progress': progress * 100 + '%' }}>
+    <span role="timer" aria-label={review ? t.timeStudied : t.remaining} className="visually-hidden" dir="ltr">{time}</span>
+    <div className="focus-digits" aria-hidden="true" dir="ltr">
+      {parts.map((part, index) => <div className="clock-part" key={units[index]}>
+        <div className="clock-strip">{part}</div>
+        {preview && <small dir="auto">{units[index]}</small>}
+      </div>)}
+    </div>
+    {!ring && <div className="focus-meter" aria-hidden="true" dir="ltr"><BrandRule /></div>}
+  </div>
 }

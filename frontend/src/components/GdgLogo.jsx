@@ -8,7 +8,17 @@ export function GdgMark() {
 }
 
 export function GdgLogo({ size = 28, className = '' }) {
-  return <svg className={className} width={size} height={size} viewBox="0 -15 92 83" aria-hidden="true">
-    <GdgMark />
+  const strokes = [
+    ['M118 282L327 117', '#F43032'], ['M118 282L327 438', '#5E95FC'],
+    ['M855 275L646 440', '#FABF09'], ['M855 275L646 119', '#3DAB65'],
+  ]
+  return <svg className={className} width={size} height={size * 557 / 973} viewBox="0 0 973 557"
+    fill="none" strokeLinecap="round" aria-hidden="true">
+    <g stroke="#282D2C" strokeWidth="210">
+      {strokes.map(([path]) => <path key={path} d={path} />)}
+    </g>
+    <g strokeWidth="181">
+      {strokes.map(([path, color]) => <path key={path} d={path} stroke={color} />)}
+    </g>
   </svg>
 }

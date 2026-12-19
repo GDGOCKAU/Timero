@@ -20,5 +20,3 @@ export function createStudySpaceApi(getToken, base = '') {
     return response.status === 204 ? undefined : response.json()
   }
 }
-
-export const departmentIdFor = code => code === 'cme' ? 'cm' : code

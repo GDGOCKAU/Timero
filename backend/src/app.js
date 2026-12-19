@@ -42,7 +42,14 @@ export async function buildApp(config, dependencies = {}) {
     reply.header('Cache-Control', 'no-store');
     try {
       await db.query(`
-        SELECT s.planned_ms FROM timero.member_profiles CROSS JOIN timero.study_space_sessions AS s LIMIT 0`);
+        SELECT s.planned_ms, s.study_mode, s.break_planned_ms, s.checkpoint_elapsed_ms
+        FROM timero.member_profiles CROSS JOIN timero.study_space_sessions AS s LIMIT 0`);
+      const { rows: [permissions] } = await db.query(`
+        SELECT has_function_privilege('timero.start_study_space_timer(bigint,integer,text)', 'EXECUTE')
+          AND has_function_privilege('timero.change_study_space_break(bigint,bigint,text)', 'EXECUTE')
+          AND has_function_privilege('timero.continue_study_space_cycle(bigint,bigint)', 'EXECUTE')
+          AND has_function_privilege('timero.change_study_space_checkpoint(bigint,bigint,bigint,text)', 'EXECUTE') AS focus_cycles`);
+      if (!permissions.focus_cycles) throw new Error('Study Space grants are missing.');
       return { status: 'ready' };
     } catch {
       throw new ApiError(503, 'database_unavailable', 'PostgreSQL is unavailable.');

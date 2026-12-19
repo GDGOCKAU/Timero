@@ -6,7 +6,7 @@ const ThemeContext = createContext(null)
 export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(() => {
     try {
-      return localStorage.getItem(STORAGE_KEY) || 'light'
+      return localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light'
     } catch {
       return 'light'
     }
@@ -14,7 +14,11 @@ export function ThemeProvider({ children }) {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
-    localStorage.setItem(STORAGE_KEY, theme)
+    try {
+      localStorage.setItem(STORAGE_KEY, theme)
+    } catch {
+      // The theme still applies when storage is unavailable.
+    }
   }, [theme])
 
   const api = useMemo(

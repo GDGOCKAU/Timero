@@ -6,7 +6,7 @@ import { createServer } from 'vite'
 import { buildApp } from '../../backend/src/app.js'
 
 const host = '127.0.0.1'
-const port = 5174
+const port = Number(process.env.TIMERO_ISOLATED_PORT || 5174)
 const origin = `http://${host}:${port}`
 const root = fileURLToPath(new URL('../', import.meta.url))
 const localMember = {
@@ -60,6 +60,9 @@ function isolatedPage(template, token) {
 let api
 let browser
 try {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error('Set TIMERO_ISOLATED_PORT to an available port between 1024 and 65535.')
+  }
   const databaseUrl = isolatedDatabase()
   const token = randomBytes(32).toString('base64url')
   const userId = 'timero-isolated-browser-fixture'
@@ -74,13 +77,13 @@ try {
   })
   const endpoint = await api.listen({ host, port: 0 })
   if ((await api.inject('/ready')).statusCode !== 200) {
-    throw new Error('PostgreSQL is unavailable or the Timero schema and grants are missing from timero_isolated.')
+    throw new Error('PostgreSQL is unavailable or migrations through 008 and the Study Space grants are missing from timero_isolated.')
   }
   const check = await api.inject({
     url: '/api/study-space?zone=Asia%2FRiyadh', headers: { authorization: `Bearer ${token}` },
   })
   if (check.statusCode !== 200) {
-    throw new Error('Apply migrations through 006 and the Study Space grants to timero_isolated before opening the browser test.')
+    throw new Error('Apply migrations through 008 and the Study Space grants to timero_isolated before opening the browser test.')
   }
   const template = await readFile(new URL('../index.html', import.meta.url), 'utf8')
   browser = await createServer({
@@ -99,7 +102,7 @@ try {
     process.once('SIGTERM', resolve)
   })
 } catch (error) {
-  const safe = /^(Set backend\/\.env|Apply migrations|PostgreSQL is unavailable|Port \d+ is already in use)/.test(error.message)
+  const safe = /^(Set backend\/\.env|Set TIMERO_ISOLATED_PORT|Apply migrations|PostgreSQL is unavailable|Port \d+ is already in use)/.test(error.message)
   console.error(safe ? error.message : 'Could not start the isolated Timero browser test.')
   process.exitCode = 1
 } finally {

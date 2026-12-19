@@ -1,20 +1,37 @@
 import { transaction } from '../db.js';
-import { ApiError, dbId, id, object, publicId, text } from '../http.js';
+import { ApiError, dbId, id, object, publicId, studyDurationSeconds, text } from '../http.js';
 
 const item = { type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$' };
 const plots = ['west', 'east', 'north-west', 'north-east', 'plaza-west', 'plaza-east', 'shop-west', 'shop-east'];
 const title = { anyOf: [item, { type: 'null' }] };
 const periods = { daily: null, weekly: null, monthly: null, overall: null };
 const timerAction = { type: 'string', enum: ['pause', 'resume', 'end', 'save', 'discard'] };
+const breakAction = { type: 'string', enum: ['start', 'pause', 'resume'] };
+const checkpointAction = { type: 'string', enum: [...breakAction.enum, 'continue'] };
+const studyMode = { type: 'string', enum: ['timer', 'pomodoro', 'deep'] };
 
 function session(row) {
   if (!row?.id) return null;
   const status = row.ended_at ? 'saved' : row.finished_at ? 'pending'
     : row.paused_remaining_ms !== null ? 'paused' : 'running';
+  const checkpointElapsedMs = Number(row.checkpoint_elapsed_ms ?? 0);
+  const plannedMs = row.planned_ms === null ? null : Number(row.planned_ms);
+  const checkpointAt = status === 'running' && checkpointElapsedMs
+    ? new Date(row.deadline_at.getTime() - (plannedMs - checkpointElapsedMs)) : null;
+  const checkpoint = row.checkpoint_paused ? { elapsedMs: checkpointElapsedMs } : null;
+  const breakDurationMs = checkpoint ? 300000
+    : status === 'pending' && row.frozen_ms === row.planned_ms ? Number(row.break_planned_ms) : 0;
+  const rest = breakDurationMs ? {
+    status: row.break_completed_at ? 'completed' : row.break_paused_ms !== null ? 'paused'
+      : row.break_deadline_at ? 'running' : 'ready',
+    durationMs: breakDurationMs, deadlineAt: row.break_deadline_at,
+    pausedRemainingMs: Number(row.break_paused_ms),
+  } : null;
   return {
     id: row.id, startedAt: row.started_at, endedAt: row.ended_at,
     status, deadlineAt: row.deadline_at, pausedRemainingMs: Number(row.paused_remaining_ms),
-    elapsedMs: Number(row.elapsed_ms), points: Number(row.points),
+    elapsedMs: Number(row.elapsed_ms), points: Number(row.points), mode: row.study_mode,
+    plannedMs, break: rest, checkpointAt, checkpoint,
   };
 }
 
@@ -127,10 +144,38 @@ export async function studySpaceRoutes(app, { db }) {
   });
 
   app.post('/study-space/timer/start', { schema: {
-    body: object({ seconds: { type: 'integer', minimum: 1, maximum: 2147483647 } }),
+    body: object({ seconds: studyDurationSeconds, mode: studyMode }, ['seconds']),
   } }, async request => {
-    const { rows: [row] } = await db.query('SELECT * FROM timero.start_study_space_timer($1, $2)',
-      [request.member.id, request.body.seconds]);
+    const { seconds, mode = 'timer' } = request.body;
+    const { rows: [row] } = await db.query('SELECT * FROM timero.start_study_space_timer($1, $2, $3)',
+      [request.member.id, seconds, mode]);
+    return session(row);
+  });
+
+  app.post('/study-space/timer/:sessionId/break/:action', { schema: {
+    params: object({ sessionId: id, action: breakAction }),
+  } }, async request => {
+    const { sessionId, action } = request.params;
+    const { rows: [row] } = await db.query('SELECT * FROM timero.change_study_space_break($1, $2, $3)',
+      [request.member.id, dbId(sessionId), action]);
+    return session(row);
+  });
+
+  app.post('/study-space/timer/:sessionId/checkpoint/:action', { schema: {
+    params: object({ sessionId: id, action: checkpointAction }),
+    body: object({ elapsedMs: { type: 'integer', minimum: 3600000, multipleOf: 3600000 } }),
+  } }, async request => {
+    const { sessionId, action } = request.params;
+    const { rows: [row] } = await db.query('SELECT * FROM timero.change_study_space_checkpoint($1, $2, $3, $4)',
+      [request.member.id, dbId(sessionId), request.body.elapsedMs, action]);
+    return session(row);
+  });
+
+  app.post('/study-space/timer/:sessionId/continue', { schema: {
+    params: object({ sessionId: id }),
+  } }, async request => {
+    const { rows: [row] } = await db.query('SELECT * FROM timero.continue_study_space_cycle($1, $2)',
+      [request.member.id, dbId(request.params.sessionId)]);
     return session(row);
   });
   app.post('/study-space/timer/:sessionId/:action', { schema: {

@@ -55,6 +55,7 @@ export const object = (properties, required = Object.keys(properties)) => ({
   type: 'object', properties, required, additionalProperties: false,
 });
 export const text = (maxLength, minLength = 1) => ({ type: 'string', minLength, maxLength });
+export const studyDurationSeconds = { type: 'integer', minimum: 1, maximum: 21600 };
 export const id = { type: 'string', pattern: '^[1-9][0-9]{0,18}$' };
 export const publicId = text(120);
 export const page = {

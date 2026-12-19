@@ -1,11 +1,9 @@
 import { ClerkProvider, useAuth as useClerkAuth } from '@clerk/react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { DEPARTMENTS } from '../data/config'
-import { createStudySpaceApi, departmentIdFor } from './studySpaceApi'
+import { createStudySpaceApi } from './studySpaceApi'
 
 const AuthContext = createContext(null)
 const cookieSession = async () => null
-const emptyProfile = { userId: null, displayName: '', departmentId: 'tech' }
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 export function AuthProvider({ children }) {
@@ -36,7 +34,8 @@ export function MemberProvider({ getToken, ready = true, base = import.meta.env.
     try {
       const data = await api(`?zone=${encodeURIComponent(zone)}`, { signal })
       if (id === sequence.current && !signal?.aborted) {
-        setOverview({ ...data, receivedAt: performance.now() })
+        const { currentMemberId, serverNow, active, stats, standings, members } = data
+        setOverview({ currentMemberId, serverNow, active, stats, standings, members, receivedAt: performance.now() })
         setError(null)
       }
       return data
@@ -62,16 +61,12 @@ export function MemberProvider({ getToken, ready = true, base = import.meta.env.
     }
   }, [ready, refresh])
 
-  const members = useMemo(() => {
-    const totals = new Map(overview?.standings.overall.members.map(row => [row.publicId, row.elapsedMs / 60000]))
-    return (overview?.members ?? []).map(row => ({
-      id: row.publicId, userId: row.publicId, name: row.name, displayName: row.name,
-      departmentId: departmentIdFor(row.departmentCode), titleId: row.titleId,
-      totalMinutes: totals.get(row.publicId) ?? 0,
-    }))
-  }, [overview])
-  const profile = members.find(member => member.id === overview?.currentMemberId) ?? emptyProfile
-  return <AuthContext.Provider value={{ profile, members, departments: DEPARTMENTS, api, overview, refresh, error }}>
+  function applySession(active) {
+    sequence.current += 1
+    setOverview(current => current && { ...current, active })
+  }
+
+  return <AuthContext.Provider value={{ api, overview, refresh, applySession, error }}>
     {children}
   </AuthContext.Provider>
 }

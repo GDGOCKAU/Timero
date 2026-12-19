@@ -1,5 +1,5 @@
 import { transaction } from '../db.js';
-import { dbId, id, object } from '../http.js';
+import { dbId, id, object, studyDurationSeconds } from '../http.js';
 
 const sessionParams = object({ sessionId: id });
 const actions = ['pause', 'resume', 'end'];
@@ -38,7 +38,7 @@ export function currentTimer(db, memberId) {
 export async function timerRoutes(app, { db, events }) {
   app.get('/timer/current', request => currentTimer(db, request.member.id));
   app.post('/timer/start', { schema: { body: object({
-    plannedSeconds: { type: 'integer', minimum: 1, maximum: 2147483647 },
+    plannedSeconds: studyDurationSeconds,
   }) } }, request => timerResult(db, 'SELECT * FROM timero.start_study_session($1, $2)',
     [request.member.id, request.body.plannedSeconds]));
 

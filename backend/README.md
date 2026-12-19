@@ -9,12 +9,12 @@ Keep migration ownership separate from the runtime login. From the repository ro
 ```sh
 createdb timero
 createuser --pwprompt timero_backend
-psql -X -v ON_ERROR_STOP=1 -d timero -f database/migrations/001_schema.sql -f database/migrations/002_study.sql -f database/migrations/003_store_and_push.sql -f backend/migrations/004_backend.sql -f backend/migrations/005_study_space.sql -f backend/migrations/006_study_space_countdown.sql -f database/seeds/001_reference.sql
+psql -X -v ON_ERROR_STOP=1 -d timero -f database/migrations/001_schema.sql -f database/migrations/002_study.sql -f database/migrations/003_store_and_push.sql -f backend/migrations/004_backend.sql -f backend/migrations/005_study_space.sql -f backend/migrations/006_study_space_countdown.sql -f backend/migrations/007_study_space_focus_cycles.sql -f backend/migrations/008_study_space_hourly_breaks.sql -f database/seeds/001_reference.sql
 psql -X -v ON_ERROR_STOP=1 -v backend_role=timero_backend -d timero -f backend/grants.sql
 psql -X -v ON_ERROR_STOP=1 -v backend_role=timero_backend -d timero -f backend/study-space-grants.sql
 ```
 
-For an existing Timero database, apply any missing migrations in order through 006, then apply the grants scripts as the database owner. Apply the reference seed if it has not been loaded. Use `database/seeds/002_development.sql` only in a development or disposable database to create the local membership fixtures and sample listings for the optional store API. Migration 005 includes the catalog IDs, study requirements and point prices displayed by the existing React shop. Migration 006 preserves saved sessions and gives an open stopwatch ten remaining minutes while keeping time already studied. See [database/README.md](../database/README.md) for the existing schema and transaction contracts.
+For an existing Timero database, apply any missing migrations in order through 008, then apply the grants scripts as the database owner. Apply the reference seed if it has not been loaded. Use `database/seeds/002_development.sql` only in a development or disposable database to create the local membership fixtures and sample listings for the optional store API. Migration 005 includes the catalog IDs, study requirements and point prices for the Study Space shop. Migration 006 adds countdowns, 007 adds focus modes and scheduled breaks, and 008 adds hourly checkpoints for newly started long timers. See [database/README.md](../database/README.md) for the existing schema and transaction contracts.
 
 ```powershell
 cd backend
@@ -53,15 +53,29 @@ From `frontend/`, run `npm ci`, copy `.env.example` to `.env`, and run `npm run 
 
 The React app uses `getToken()` and sends a bearer token through the Vite `/api` proxy in local development. The proxy defaults to `http://127.0.0.1:3000`. Override it with `TIMERO_DEV_API_TARGET` when you use another local backend port. For production, keep the API on the same origin under `/api` or set `VITE_TIMERO_API_URL` to the API origin before building. Set the backend's `TRUSTED_ORIGINS` to include the origin serving the React app.
 
-The timer starts a countdown when the member chooses **Start Studying**. **Stop Studying** pauses the timer, and **Resume Studying** continues it. **End Session** and reaching zero freeze the study time and present **Save Session** and **Discard**. A paused or pending session is restored on reload. The balance uses one point per complete 25 minutes of active study in each saved session. The existing 15-hour levels, current ranking periods, catalog cards, and campus plots retain their original React presentation. The existing Shop building panel uses the member's available items for placement. The separate API for XP, coins, advanced inventory operations, live streaming, and push remains available for future integrations.
+The React app has a timer and a leaderboard. **Timer** accepts presets and custom durations. **Pomodoro** uses 25 minutes of focus and a 5-minute break. **Deep Focus** uses 50 minutes of focus and a 10-minute break. A break is offered after the full focus duration and begins when the member chooses to start it. The member can pause or resume focus and scheduled breaks, including after reload or from another device. **Continue** saves the completed focus round and starts the next one in the same program. **End session** after the break saves the round and returns to setup. An early end offers **Save session** and **Discard**.
 
-The React screens use these protected endpoints:
+Study points are awarded on save at one point per complete 25 minutes of active focus per session. Breaks do not add study time or points. **Break** in the timer setup is a separate browser-local 5- or 10-minute countdown that also works for guests. The leaderboard reads the server's saved member and department totals for the selected period. The Shop, worlds, levels and inventory endpoints remain available for future frontend use.
+
+New regular timers set for at least two hours pause at each completed hour of active focus before the end. The member can continue the same session or take a five-minute break and then continue. PostgreSQL freezes the remaining focus time at the checkpoint even if the member returns later. Time paused, on break, or waiting for a choice does not add study time.
+
+The Timer and Leaderboard screens use these protected endpoints:
 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/study-space?zone=Asia%2FRiyadh` | Current session, member directory, today and streak stats, point balance, inventory, and current daily, weekly, monthly and overall standings. The browser sends its time zone. |
-| `POST /api/study-space/timer/start` | Start a countdown with an integer duration in seconds, for example `{"seconds":600}`. Returns the current session if one already exists. |
+| `POST /api/study-space/timer/start` | Start a countdown with 1–21600 whole seconds, for example `{"seconds":600,"mode":"timer"}`. Omitting `mode` defaults to `timer`. `pomodoro` takes 1500 seconds and `deep` takes 3000. Returns the current session if one already exists. |
 | `POST /api/study-space/timer/:sessionId/:action` | Pause, resume, end, save, or discard. End and natural expiry freeze study time. Repeated saves return the same saved result. |
+| `POST /api/study-space/timer/:sessionId/break/:action` | Start, pause, or resume a scheduled break once the full focus duration has elapsed. |
+| `POST /api/study-space/timer/:sessionId/continue` | After the break expires, atomically save focus and start the next round. Retrying returns the same next round while it is active. |
+| `POST /api/study-space/timer/:sessionId/checkpoint/:action` | Use `start`, `pause`, or `resume` for the hourly break, or `continue` to resume the same focus session. Send the current checkpoint as `{"elapsedMs":3600000}`. |
+
+The current session includes `mode`, `plannedMs`, and an optional `break` with a `ready`, `running`, `paused`, or `completed` status. `checkpointAt` is the next hourly pause while focus is running, and `checkpoint.elapsedMs` identifies a paused checkpoint. `serverNow` from the overview and the focus or break deadline drive the countdowns.
+
+Other Study Space endpoints:
+
+| Method and path | Purpose |
+| --- | --- |
 | `POST /api/study-space/purchases` | Buy or claim the displayed item with `{"itemId":"tree"}`. Original shop entries are owned once per member. |
 | `PUT /api/study-space/title` | Equip an owned title with `{"itemId":"title-focus"}` or pass `null` to clear it. |
 | `PUT /api/study-space/placements/:itemId` | Place or move a decoration to an existing plot with `{"plotId":"west"}`. |
@@ -69,9 +83,9 @@ The React screens use these protected endpoints:
 
 ### Manual browser test without Clerk
 
-Create a local database named `timero_isolated`, apply migrations 001–006 and both seeds there, and point `backend/.env`'s `DATABASE_URL` to that database. Install dependencies in both packages. From `frontend/`, run `npm run test:isolated` and open `http://127.0.0.1:5174/study/timer`.
+Create a local database named `timero_isolated`, apply migrations 001–008, both seeds and both grants scripts there, and point `backend/.env`'s `DATABASE_URL` to that database. Install dependencies in both packages. From `frontend/`, run `npm run test:isolated` and open `http://127.0.0.1:5174/study/timer`.
 
-This test runner starts a separate loopback-only frontend and Fastify server, uses the seeded `dev-tech` member, and saves test progress in `timero_isolated`. It accepts only a loopback PostgreSQL URL for that database. It requires no Clerk, GDG directory, or Web Push settings. The normal run and build commands continue to use the Clerk entry point.
+This test runner starts a separate loopback-only frontend and Fastify server, uses the seeded `dev-tech` member, and saves test progress in `timero_isolated`. It accepts only a loopback PostgreSQL URL for that database. Set `TIMERO_ISOLATED_PORT` when `5174` is already in use. The runner works without Clerk, GDG directory, or Web Push settings. The normal run and build commands continue to use the Clerk entry point.
 
 Point `GDG_MEMBERSHIP_URL` to a GDG-owned adapter for the following contract. The repository does not contain the club directory's schema or API.
 
@@ -100,7 +114,7 @@ The routes below use the authenticated member. Resource IDs such as timer, catal
 | Method and path | Request and result |
 | --- | --- |
 | `GET /api/me`, `GET /api/levels` | Timero profile, current department and progress, or the database's level thresholds. |
-| `POST /api/timer/start` | `{"plannedSeconds":600}` for 10 minutes. Use 1800 or 3000 for the other presets or a positive integer in seconds for custom. Returns the existing active or pending timer when present. |
+| `POST /api/timer/start` | `{"plannedSeconds":600}` for 10 minutes. Use 1800 or 3000 for the other presets or 1–21600 whole seconds for custom. Returns the existing active or pending timer when present. |
 | `GET /api/timer/current` | `{serverNow, session}` with `session: null` after resolution. |
 | `POST /api/timer/:sessionId/pause`, `/resume`, `/end` | No body. End or natural expiry freezes study time in `pending`. |
 | `POST /api/timer/:sessionId/save`, `/discard` | No body. Save returns the frozen session and awards. Discard returns `{discarded}`. Save is idempotent. If Discard won, Save returns `404`. If Save won, Discard returns `{discarded:false}`. Use `GET /api/me` to refresh totals. |
@@ -150,4 +164,4 @@ curl.exe -N -H "Authorization: Bearer $env:TIMERO_SESSION_TOKEN" "$timeroApi/api
 
 In Postman, set **Bearer Token** authentication for `/api` requests. Use raw JSON for routes with a body. For a purchase, add `Idempotency-Key` as a header and resend the exact request to verify the replay. For timer actions without a body, leave the request body empty.
 
-For local integration tests, prepare a disposable database with migrations 001–006, both seeds, and both grants scripts. Set `TEST_DATABASE_URL` to its backend-role URI and `TEST_OWNER_DATABASE_URL` to the same database's owner URI for writing historical fixtures. Run `npm test` in `backend`. With the test URIs unset, the standalone health and authentication checks still run. Run the existing SQL and Python suites as the schema owner as shown in [database/README.md](../database/README.md). The local API suite uses fixture identities and a fixture push provider. For live sign-in verification, supply the environment's GDG Clerk keys, member directory URL and token, and a real existing member session.
+For local integration tests, prepare a disposable database with migrations 001–008, both seeds, and both grants scripts. Set `TEST_DATABASE_URL` to its backend-role URI and `TEST_OWNER_DATABASE_URL` to the same database's owner URI for writing historical fixtures. Run `npm test` in `backend`. With the test URIs unset, the standalone health and authentication checks still run. Run the existing SQL and Python suites as the schema owner as shown in [database/README.md](../database/README.md). The local API suite uses fixture identities and a fixture push provider. For live sign-in verification, supply the environment's GDG Clerk keys, member directory URL and token, and a real existing member session.

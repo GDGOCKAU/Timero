@@ -62,6 +62,7 @@ test('backend API with a disposable PostgreSQL database', {
   const b = club('bobby', 'pr');
   const split = club('split');
   const notice = club('notice');
+  const focus = club('focus');
   emails.set('ambiguous@example.invalid', [a, b]);
   emails.set('duplicate@example.invalid', [a]);
   const expiresAt = () => Date.now() + 60000;
@@ -143,17 +144,23 @@ test('backend API with a disposable PostgreSQL database', {
     assert.equal((await overview()).active.id, started.id);
     await owner.query(`
       UPDATE timero.study_space_sessions SET started_at = clock_timestamp() - interval '3 hours',
-        deadline_at = clock_timestamp() + interval '1 hour' WHERE id = $1`, [started.id]);
+        deadline_at = clock_timestamp() + interval '130 minutes' WHERE id = $1`, [started.id]);
     const timer = `/study-space/timer/${started.id}`;
     await post('bobby', `${timer}/pause`, undefined, 404);
     const paused = await post('alice', `${timer}/pause`);
     assert.equal(paused.status, 'paused');
     assert.equal(paused.deadlineAt, null);
-    assert(paused.pausedRemainingMs > 3500000);
+    assert(paused.pausedRemainingMs > 7700000);
     assert.equal((await overview()).active.pausedRemainingMs, paused.pausedRemainingMs);
     assert.equal((await overview()).stats.points, 0);
     await post('alice', `${timer}/save`, undefined, 409);
     assert.equal((await post('alice', `${timer}/resume`)).status, 'running');
+    for (const elapsedMs of [3600000, 7200000]) {
+      await owner.query(`UPDATE timero.study_space_sessions SET deadline_at = clock_timestamp()
+        + (planned_ms - $2 - 1000) * interval '1 millisecond' WHERE id = $1`, [started.id, elapsedMs]);
+      assert.equal((await overview()).active.checkpoint.elapsedMs, elapsedMs);
+      await post('alice', `${timer}/checkpoint/continue`, { elapsedMs });
+    }
     const pending = await post('alice', `${timer}/end`);
     assert.equal(pending.status, 'pending');
     assert(pending.elapsedMs >= 7200000 && pending.elapsedMs < 7300000);
@@ -216,6 +223,145 @@ test('backend API with a disposable PostgreSQL database', {
     ]);
     assert([200, 404].includes(save.statusCode));
     assert.equal(discard.statusCode, save.statusCode === 200 ? 409 : 204);
+  });
+
+  await t.test('focus modes restore across clients and continue once after a completed break', async () => {
+    const path = '/study-space?zone=Asia%2FRiyadh';
+    const fromOtherClient = () => call('focus', 'GET', path, undefined, 200, {}, second);
+    const startPath = '/study-space/timer/start';
+    await post('focus', startPath, { mode: 'pomodoro', seconds: 600 }, 409);
+    await post('focus', startPath, { mode: 'break', seconds: 300 }, 400);
+
+    for (const [mode, seconds, breakMs, points] of [['pomodoro', 1500, 300000, 1], ['deep', 3000, 600000, 2]]) {
+      const started = await post('focus', startPath, { mode, seconds });
+      const timer = `/study-space/timer/${started.id}`;
+      assert.equal(started.mode, mode);
+      assert.equal(started.plannedMs, seconds * 1000);
+      assert.equal(started.break, null);
+      await post('focus', `${timer}/break/start`, undefined, 409);
+      await post('bobby', `${timer}/break/start`, undefined, 404);
+      await owner.query(`UPDATE timero.study_space_sessions
+        SET started_at = statement_timestamp() - make_interval(secs => $2 + 1),
+            deadline_at = statement_timestamp() - interval '1 second' WHERE id = $1`, [started.id, seconds]);
+      const ready = await fromOtherClient();
+      assert.deepEqual(ready.active.break, { status: 'ready', durationMs: breakMs, deadlineAt: null, pausedRemainingMs: 0 });
+      await post('focus', `${timer}/continue`, undefined, 409);
+      const running = await post('focus', `${timer}/break/start`);
+      assert.equal(running.break.status, 'running');
+      assert.equal((await post('focus', `${timer}/break/start`)).break.deadlineAt, running.break.deadlineAt);
+      const paused = await post('focus', `${timer}/break/pause`);
+      assert.equal(paused.break.status, 'paused');
+      assert(paused.break.pausedRemainingMs > 0 && paused.break.pausedRemainingMs <= breakMs);
+      assert.deepEqual((await fromOtherClient()).active.break, paused.break);
+      assert.equal((await post('focus', `${timer}/break/resume`)).break.status, 'running');
+      await owner.query(`UPDATE timero.study_space_sessions
+        SET break_deadline_at = clock_timestamp() - interval '1 second' WHERE id = $1`, [started.id]);
+      const completed = await fromOtherClient();
+      assert.equal(completed.active.break.status, 'completed');
+      assert.equal(completed.stats.points, ready.stats.points);
+
+      const [next, repeated] = await Promise.all([
+        post('focus', `${timer}/continue`),
+        call('focus', 'POST', `${timer}/continue`, undefined, 200, {}, second),
+      ]);
+      assert.equal(next.id, repeated.id);
+      assert.notEqual(next.id, started.id);
+      assert.equal(next.mode, mode);
+      assert.equal(next.break, null);
+      const recorded = await fromOtherClient();
+      assert.equal(recorded.stats.points, ready.stats.points + points);
+      assert.equal(recorded.standings.overall.members.find(row => row.publicId === focus.publicId).points, recorded.stats.points);
+      const nextTimer = `/study-space/timer/${next.id}`;
+      assert.equal((await post('focus', `${nextTimer}/end`)).break, null);
+      await post('focus', `${nextTimer}/discard`, undefined, 204);
+      await post('focus', `${timer}/continue`, undefined, 409);
+    }
+  });
+
+  await t.test('long timers stop at each active hour, even after a late reload', async () => {
+    const member = club('checkpoint');
+    const start = seconds => post('checkpoint', '/study-space/timer/start', { seconds });
+    const overview = () => call('checkpoint', 'GET', '/study-space?zone=Asia%2FRiyadh', undefined, 200, {}, second);
+    const withoutCheckpoint = await start(7199);
+    assert.equal(withoutCheckpoint.checkpointAt, null);
+    await post('checkpoint', `/study-space/timer/${withoutCheckpoint.id}/end`);
+    await post('checkpoint', `/study-space/timer/${withoutCheckpoint.id}/discard`, undefined, 204);
+
+    const focus = await start(21600);
+    const timer = `/study-space/timer/${focus.id}`;
+    assert.equal(Date.parse(focus.checkpointAt) - Date.parse(focus.startedAt), 3600000);
+    await post('checkpoint', `${timer}/checkpoint/start`, { elapsedMs: 3600000 }, 409);
+    await post('bobby', `${timer}/checkpoint/continue`, { elapsedMs: 3600000 }, 404);
+    await owner.query(`UPDATE timero.study_space_sessions SET started_at = clock_timestamp() - interval '7 hours',
+      deadline_at = clock_timestamp() - interval '1 hour' WHERE id = $1`, [focus.id]);
+    const first = await overview();
+    assert.equal(first.active.status, 'paused');
+    assert.equal(first.active.pausedRemainingMs, 18000000);
+    assert.deepEqual(first.active.checkpoint, { elapsedMs: 3600000 });
+    assert.equal(first.active.break.status, 'ready');
+    assert.equal(first.stats.points, 0);
+    await post('checkpoint', `${timer}/resume`, undefined, 409);
+    const body = { elapsedMs: 3600000 };
+    const rest = await post('checkpoint', `${timer}/checkpoint/start`, body);
+    assert.equal(rest.break.status, 'running');
+    assert.equal(rest.break.durationMs, 300000);
+    await post('checkpoint', `${timer}/checkpoint/continue`, body, 409);
+    const paused = await post('checkpoint', `${timer}/checkpoint/pause`, body);
+    assert.deepEqual((await overview()).active.break, paused.break);
+    await post('checkpoint', `${timer}/checkpoint/resume`, body);
+    await owner.query(`UPDATE timero.study_space_sessions SET break_deadline_at = clock_timestamp() - interval '1 second'
+      WHERE id = $1`, [focus.id]);
+    const rested = await overview();
+    assert.equal(rested.active.break.status, 'completed');
+    assert.equal(rested.active.pausedRemainingMs, 18000000);
+    await post('checkpoint', `${timer}/continue`, undefined, 409);
+    const resumed = await post('checkpoint', `${timer}/checkpoint/continue`, body);
+    assert.equal(resumed.id, focus.id);
+    assert.equal(resumed.status, 'running');
+    assert.equal(Date.parse(resumed.deadlineAt) - Date.parse(resumed.checkpointAt), 14400000);
+
+    for (const elapsedMs of [7200000, 10800000, 14400000, 18000000]) {
+      await owner.query(`UPDATE timero.study_space_sessions SET deadline_at = clock_timestamp()
+        + (planned_ms - $2 - 1000) * interval '1 millisecond' WHERE id = $1`, [focus.id, elapsedMs]);
+      const current = await overview();
+      assert.equal(current.active.pausedRemainingMs, 21600000 - elapsedMs);
+      assert.deepEqual(current.active.checkpoint, { elapsedMs });
+      await post('checkpoint', `${timer}/checkpoint/continue`, body, 409);
+      await post('checkpoint', `${timer}/checkpoint/continue`, { elapsedMs });
+    }
+    await owner.query(`UPDATE timero.study_space_sessions SET deadline_at = clock_timestamp() - interval '1 second'
+      WHERE id = $1`, [focus.id]);
+    assert.equal((await overview()).active.status, 'pending');
+    assert.equal((await post('checkpoint', `${timer}/save`)).elapsedMs, 21600000);
+    const saved = await overview();
+    assert.equal(saved.stats.points, 14);
+    assert.equal(saved.standings.overall.members.find(row => row.publicId === member.publicId).elapsedMs, 21600000);
+  });
+
+  await t.test('both study timer APIs cap whole-second durations at six hours', async () => {
+    club('duration');
+    const studyStart = '/study-space/timer/start';
+    const studyOverview = '/study-space?zone=Asia%2FRiyadh';
+    const timerStart = '/timer/start';
+
+    for (const seconds of [21601, 21599.5]) {
+      await post('duration', studyStart, { seconds, mode: 'timer' }, 400);
+      await post('duration', timerStart, { plannedSeconds: seconds }, 400);
+    }
+    assert.equal((await get('duration', studyOverview)).active, null);
+    assert.equal((await get('duration', '/timer/current')).session, null);
+
+    const study = await post('duration', studyStart, { seconds: 21600, mode: 'timer' });
+    assert.equal(study.plannedMs, 21600000);
+    await post('duration', studyStart, { seconds: 21601 }, 400);
+    assert.equal((await get('duration', studyOverview)).active.id, study.id);
+    await post('duration', `/study-space/timer/${study.id}/end`);
+    await post('duration', `/study-space/timer/${study.id}/discard`, undefined, 204);
+
+    const { session } = await post('duration', timerStart, { plannedSeconds: 21600 });
+    assert.equal(session.plannedSeconds, 21600);
+    await post('duration', `/timer/${session.id}/end`);
+    await post('duration', `/timer/${session.id}/discard`);
   });
 
   await t.test('timer transitions, one current session, elapsed seconds, and reward rounding', async () => {

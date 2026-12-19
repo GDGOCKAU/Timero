@@ -4,10 +4,7 @@ import { App } from './App'
 import { AuthProvider } from './state/AuthProvider'
 import { StudyProvider } from './state/StudyProvider'
 import { ThemeProvider } from './state/ThemeProvider'
-import { WorldProvider } from './state/WorldProvider'
-import './styles/tokens.css'
-import './styles/global.css'
-import './styles/buildings.css'
+import './styles/timer.css'
 
 export function TimeroRoot({ AccessProvider = AuthProvider }) {
   return <StrictMode>
@@ -15,9 +12,7 @@ export function TimeroRoot({ AccessProvider = AuthProvider }) {
       <ThemeProvider>
         <AccessProvider>
           <StudyProvider>
-            <WorldProvider>
-              <App />
-            </WorldProvider>
+            <App />
           </StudyProvider>
         </AccessProvider>
       </ThemeProvider>

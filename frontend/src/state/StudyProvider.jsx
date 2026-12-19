@@ -1,36 +1,35 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useAuth } from './AuthProvider'
-import { departmentIdFor } from './studySpaceApi'
-import { crossedUnlocks } from './studyLogic'
-import { departmentRankingsFromTotals } from './worldLogic'
 
 const StudyContext = createContext(null)
-const emptyStats = { todayMinutes: 0, totalMinutes: 0, points: 0, streak: 0 }
 
 export function StudyProvider({ children }) {
-  const { api, overview, refresh, members, profile, error: accessError } = useAuth()
+  const { api, overview, refresh, applySession, error: accessError } = useAuth()
   const [now, setNow] = useState(() => performance.now())
   const [working, setWorking] = useState(false)
-  const [completion, setCompletion] = useState(null)
-  const [freshUnlocks, setFreshUnlocks] = useState([])
   const [error, setError] = useState(null)
   const mutation = useRef(false)
   const active = overview?.active ?? null
   const running = active?.status === 'running'
-  const remainingMs = active?.deadlineAt
-    ? Math.max(0, Date.parse(active.deadlineAt) - Date.parse(overview.serverNow) - Math.max(0, now - overview.receivedAt))
-    : active?.pausedRemainingMs ?? 0
-  const due = running && remainingMs === 0
-  const stats = overview ? {
-    todayMinutes: overview.stats.todayMs / 60000, totalMinutes: overview.stats.totalMs / 60000,
-    points: overview.stats.points, streak: overview.stats.streak,
-  } : emptyStats
+  const activeBreak = active?.break
+  const breakRunning = activeBreak?.status === 'running'
+  const ticking = running || breakRunning
+  function remaining(timer) {
+    if (timer?.status !== 'running') return timer?.pausedRemainingMs ?? 0
+    return Math.max(0, Date.parse(timer.deadlineAt) - Date.parse(overview.serverNow) - Math.max(0, now - overview.receivedAt))
+  }
+  const checkpointRemainingMs = running && active.checkpointAt
+    ? Date.parse(active.deadlineAt) - Date.parse(active.checkpointAt) : 0
+  const remainingMs = Math.max(remaining(active), checkpointRemainingMs)
+  const breakRemainingMs = remaining(activeBreak)
+  const checkpointDue = checkpointRemainingMs > 0 && remainingMs === checkpointRemainingMs
+  const due = ticking && (checkpointDue || (running ? remainingMs : breakRemainingMs) === 0)
 
   useEffect(() => {
-    if (!running) return
-    const id = window.setInterval(() => setNow(performance.now()), 250)
+    if (!ticking) return
+    const id = window.setInterval(() => setNow(performance.now()), 200)
     return () => window.clearInterval(id)
-  }, [running])
+  }, [ticking])
 
   useEffect(() => {
     if (!due) return
@@ -46,55 +45,41 @@ export function StudyProvider({ children }) {
     }
   }, [due, refresh])
 
-  useEffect(() => {
-    if (!freshUnlocks.length) return
-    const id = window.setTimeout(() => setFreshUnlocks([]), 8000)
-    return () => window.clearTimeout(id)
-  }, [freshUnlocks])
-
-  function departmentRankings(period = 'overall', data = overview) {
-    return departmentRankingsFromTotals((data?.standings[period]?.departments ?? []).map(row => ({
-      ...row, id: departmentIdFor(row.code), minutes: row.elapsedMs / 60000,
-    })))
-  }
-
   async function change(path, body) {
-    if (mutation.current || !overview) return
+    if (mutation.current || !overview) return null
     mutation.current = true
     setWorking(true)
     setError(null)
     try {
-      const result = await api(path, { method: 'POST', body })
+      const session = await api(path, { method: 'POST', body })
       setNow(performance.now())
-      if (result?.status === 'saved') setCompletion({ elapsedMinutes: result.elapsedMs / 60000, points: result.points })
-      else setCompletion(null)
-      const next = await refresh()
-      if (result?.status === 'saved') {
-        const before = departmentRankings().find(row => row.id === profile.departmentId)?.minutes ?? 0
-        const after = departmentRankings('overall', next).find(row => row.id === profile.departmentId)?.minutes ?? 0
-        setFreshUnlocks(crossedUnlocks(before, after).filter(id => id === profile.departmentId))
-      }
+      applySession(session?.status === 'saved' ? null : session ?? null)
+      void refresh().catch(() => {})
+      return { session }
     } catch (failure) {
       setError(failure)
       await refresh().catch(() => {})
+      return null
     } finally {
       mutation.current = false
       setWorking(false)
     }
   }
 
-  const leaderboard = period => {
-    const totals = new Map((overview?.standings[period]?.members ?? []).map(row => [row.publicId, row]))
-    return members.map(member => {
-      const row = totals.get(member.id)
-      return { ...member, minutes: (row?.elapsedMs ?? 0) / 60000, points: row?.points ?? 0 }
-    }).sort((a, b) => b.minutes - a.minutes || b.points - a.points || a.name.localeCompare(b.name))
+  async function retry() {
+    setError(null)
+    await refresh().catch(() => {})
   }
+
   return <StudyContext.Provider value={{
-    currentUserId: profile.userId, active, working, ready: Boolean(overview),
-    completion, freshUnlocks, stats, remainingMs, leaderboard, departmentRankings, error: error ?? accessError,
-    startSession: seconds => change('/timer/start', { seconds }),
-    changeSession: action => active && change(`/timer/${active.id}/${action}`),
+    memberId: overview?.currentMemberId, points: overview?.stats?.points, active, working, ready: Boolean(overview), remainingMs,
+    breakRemainingMs, checkpointDue, error: accessError ?? error, retry,
+    startSession: (seconds, mode) => change('/timer/start', mode === 'timer' ? { seconds } : { seconds, mode }),
+    changeSession: action => active ? change(`/timer/${active.id}/${action}`) : null,
+    changeBreak: action => activeBreak ? change(`/timer/${active.id}/break/${action}`) : null,
+    changeCheckpoint: action => active?.checkpoint
+      ? change(`/timer/${active.id}/checkpoint/${action}`, { elapsedMs: active.checkpoint.elapsedMs }) : null,
+    continueCycle: () => activeBreak ? change(`/timer/${active.id}/continue`) : null,
   }}>{children}</StudyContext.Provider>
 }
 

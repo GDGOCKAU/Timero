@@ -1,51 +1,87 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { departmentById } from '../data/config'
-import { objectById } from '../data/worldObjects'
-import { useStudy } from '../state/StudyProvider'
-import { formatDuration, formatStudyTime, personalStudyProgress } from '../state/studyLogic'
-import { achievements } from '../state/worldLogic'
-import { MemberAvatar } from '../components/MemberAvatar'
+import { ChartBarIcon, ClockIcon, StarIcon, TrophyIcon, UsersThreeIcon } from '@phosphor-icons/react'
+import { AccessMessage } from '../components/AccessMessage'
+import { BrandRule, PointsSummary, StudyHeader } from '../components/StudyHeader'
+import { useAuth } from '../state/AuthProvider'
 
-const periods = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['overall', 'All time']]
-export function LeaderboardPage() {
-  const study = useStudy()
+const departments = {
+  tech: { en: 'Tech', ar: 'التقنية', tone: 0 },
+  media: { en: 'Media & Marketing', ar: 'الإعلام والتسويق', tone: 1 },
+  pr: { en: 'PR & Activities', ar: 'العلاقات والأنشطة', tone: 2 },
+  cme: { en: 'CM Experience', ar: 'تجربة الأعضاء', tone: 3 },
+}
+
+export function LeaderboardPage({ t, language, toggleLanguage }) {
+  const { overview, error, refresh } = useAuth()
   const [period, setPeriod] = useState('weekly')
-  const [kind, setKind] = useState('individual')
-  const departmentMode = kind === 'department'
-  const rows = departmentMode ? study.departmentRankings(period) : study.leaderboard(period)
-  const allDepartments = departmentMode ? study.departmentRankings() : []
-  return <main className="page">
-    <header className="hero"><h1>Study Leaderboard</h1><p className="lede">Ranked by study time. Study points are separate from official club points.</p>
-      <div className="department-world-selector">
-        <label>Ranking <select value={kind} onChange={event => setKind(event.target.value)}>
-          <option value="individual">Individual</option><option value="department">Department</option>
-        </select></label>
-        <label>Period <select value={period} onChange={event => setPeriod(event.target.value)}>
-          {periods.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select></label>
+  const [kind, setKind] = useState('members')
+  const departmentMode = kind === 'departments'
+  const numbers = new Intl.NumberFormat(language)
+  const members = new Map(overview?.members?.map(member => [member.publicId, member]))
+  const rows = (overview?.standings?.[period]?.[kind] ?? []).flatMap(row => {
+    const id = departmentMode ? row.code : row.publicId
+    const member = members.get(id)
+    if (!departmentMode && !member) return []
+    const department = departments[departmentMode ? id : member.departmentCode]
+    const name = departmentMode ? department?.[language] ?? id : member.name
+    return [{ ...row, id, name, department, you: !departmentMode && id === overview.currentMemberId }]
+  }).sort((a, b) => b.elapsedMs - a.elapsedMs || b.points - a.points || a.name.localeCompare(b.name, language))
+
+  return <div className="timer-app">
+    <StudyHeader t={t} language={language} toggleLanguage={toggleLanguage} />
+    <main className="timer-workspace leaderboard-workspace">
+      <div className="timer-intro workspace-heading">
+        <div><BrandRule /><h1>{t.leaderboard}</h1><p>{t.leaderboardDescription}</p></div>
+        <PointsSummary points={overview?.stats?.points} t={t} language={language} />
       </div>
-    </header>
-    <section className="card panel rank-list">{rows.map((row, index) => {
-      const current = row.id === study.currentUserId
-      const total = departmentMode ? allDepartments.find(d => d.id === row.id) : null
-      const minutes = total?.minutes ?? row.totalMinutes
-      const progress = !departmentMode && personalStudyProgress(minutes)
-      return <div className={`rank-row ${current ? 'you' : ''}`} key={row.id}>
-        <span className="rank-no">{index + 1}</span>
-        <MemberAvatar member={departmentMode ? { departmentId: row.id } : row}/>
-        <div className="rank-name-wrap">
-          <Link className="rank-name linkish" to={departmentMode ? `/study/department-worlds?department=${row.id}`
-            : current ? '/study/personal-world' : `/study/personal-world/${encodeURIComponent(row.id)}`}>
-            {current ? row.name + ' (you)' : row.name}
-          </Link>
-          <div className="rank-meta">{departmentMode
-            ? <>{total.unlocked ? 'Building unlocked' : 'Building locked'} · {total.floors} {total.floors === 1 ? 'floor' : 'floors'}</>
-            : <>{departmentById(row.departmentId)?.name} · Level {progress.level} · {formatStudyTime(progress.totalMinutes)} all time</>}</div>
-          <div className="rank-meta">{[!departmentMode && objectById(row.titleId)?.name, ...achievements(minutes)].filter(Boolean).join(' · ')}</div>
+      <section className="leaderboard-panel" aria-label={t.leaderboard}>
+        <div className="leaderboard-toolbar">
+          <div className="mode-switch" role="group" aria-label={t.rankingType}>
+            <button type="button" aria-pressed={!departmentMode} onClick={() => setKind('members')}>
+              <ChartBarIcon aria-hidden="true" />{t.people}
+            </button>
+            <button type="button" aria-pressed={departmentMode} onClick={() => setKind('departments')}>
+              <UsersThreeIcon aria-hidden="true" />{t.departments}
+            </button>
+          </div>
+          <div className="period-switch" role="group" aria-label={t.rankingPeriod}>
+            {Object.entries(t.periods).map(([value, label]) => <button type="button" key={value}
+              aria-pressed={period === value} onClick={() => setPeriod(value)}>{label}</button>)}
+          </div>
         </div>
-        <div className="rank-score"><strong>{formatDuration(row.minutes)}</strong><span>{row.points} study pts</span></div>
-      </div>
-    })}</section>
-  </main>
+        <AccessMessage error={error} ready={Boolean(overview)} retry={() => refresh().catch(() => {})} t={t} />
+        {overview && (rows.length ? <table className="leaderboard-table">
+          <thead><tr>
+            <th scope="col">{t.rank}</th>
+            <th scope="col">{departmentMode ? t.department : t.member}</th>
+            <th scope="col"><ClockIcon aria-hidden="true" />{t.studyTime}</th>
+            <th scope="col"><StarIcon aria-hidden="true" />{t.studyPoints}</th>
+          </tr></thead>
+          <tbody>{rows.map((row, index) => <tr key={row.id} data-you={row.you}>
+            <td><span className="rank-number" data-tone={index < 3 ? [2, 0, 1][index] : undefined}>
+              {numbers.format(index + 1)}
+            </span></td>
+            <th scope="row"><div className="rank-member">
+              <span className="rank-avatar" data-tone={row.department?.tone} aria-hidden="true">
+                {Array.from(row.name.trim())[0]?.toLocaleUpperCase(language) ?? '–'}
+              </span>
+              <div><bdi>{row.name}</bdi>{row.you && <small>{t.you}</small>}</div>
+            </div></th>
+            <td>{duration(row.elapsedMs, numbers, t)}</td>
+            <td className="rank-points">{numbers.format(row.points)}</td>
+          </tr>)}</tbody>
+        </table> : <div className="ranking-empty"><TrophyIcon aria-hidden="true" /><p>{t.noRankings}</p></div>)}
+      </section>
+    </main>
+  </div>
+}
+
+function duration(milliseconds, numbers, t) {
+  const minutes = Math.floor(milliseconds / 60000)
+  const hours = Math.floor(minutes / 60)
+  const remainder = minutes % 60
+  if (hours === 0 && minutes === 0 && milliseconds > 0) return `<${numbers.format(1)} ${t.shortMinute}`
+  const minuteLabel = `${numbers.format(remainder)} ${t.shortMinute}`
+  if (!hours) return minuteLabel
+  return `${numbers.format(hours)} ${t.shortHour}${remainder ? ` ${minuteLabel}` : ''}`
 }
