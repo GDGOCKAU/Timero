@@ -1,4 +1,4 @@
-export const DURATIONS = [15, 25, 45, 60]
+export const DURATIONS = [10, 30, 50]
 
 export const POINT_TABLE = {
   15: 0,

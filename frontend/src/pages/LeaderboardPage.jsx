@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom'
 import { departmentById } from '../data/config'
 import { objectById } from '../data/worldObjects'
 import { useStudy } from '../state/StudyProvider'
-import { formatDuration, formatStudyTime, inPeriod, personalStudyProgress } from '../state/studyLogic'
-import { achievements, departmentRankings, personalStudyMinutes } from '../state/worldLogic'
+import { formatDuration, formatStudyTime, personalStudyProgress } from '../state/studyLogic'
+import { achievements } from '../state/worldLogic'
 import { MemberAvatar } from '../components/MemberAvatar'
 
 const periods = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['overall', 'All time']]
@@ -13,8 +13,8 @@ export function LeaderboardPage() {
   const [period, setPeriod] = useState('weekly')
   const [kind, setKind] = useState('individual')
   const departmentMode = kind === 'department'
-  const rows = departmentMode ? departmentRankings(study.sessions.filter(s => inPeriod(s.endedAt, period, study.now))) : study.leaderboard(period)
-  const allDepartments = departmentMode ? departmentRankings(study.sessions) : []
+  const rows = departmentMode ? study.departmentRankings(period) : study.leaderboard(period)
+  const allDepartments = departmentMode ? study.departmentRankings() : []
   return <main className="page">
     <header className="hero"><h1>Study Leaderboard</h1><p className="lede">Ranked by study time. Study points are separate from official club points.</p>
       <div className="department-world-selector">
@@ -29,7 +29,7 @@ export function LeaderboardPage() {
     <section className="card panel rank-list">{rows.map((row, index) => {
       const current = row.id === study.currentUserId
       const total = departmentMode ? allDepartments.find(d => d.id === row.id) : null
-      const minutes = total?.minutes ?? personalStudyMinutes(study.sessions, row.id)
+      const minutes = total?.minutes ?? row.totalMinutes
       const progress = !departmentMode && personalStudyProgress(minutes)
       return <div className={`rank-row ${current ? 'you' : ''}`} key={row.id}>
         <span className="rank-no">{index + 1}</span>

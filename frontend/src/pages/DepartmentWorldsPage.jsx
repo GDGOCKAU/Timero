@@ -45,7 +45,7 @@ export function DepartmentWorldsPage() {
         <div className={selection ? 'world-split world-split-campus' : undefined}>
           <CampusMap2D departments={rankings} mode="department" viewedDepartmentId={department.id}
             celebratingIds={study.freshUnlocks} onSelect={item => setMapSelection({ departmentId: department.id, item })} />
-          <WorldInfoPanel selection={panelSelection} onClose={() => setSelected(null)} mode="department"
+          <WorldInfoPanel selection={panelSelection} onClose={() => setMapSelection(null)} mode="department"
             facilityHours={rankings.reduce((total, row) => total + row.hours, 0)} sceneryHours={department.hours} />
         </div>
       </section>

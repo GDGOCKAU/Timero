@@ -151,6 +151,13 @@ html[data-theme='dark'] .study-tabs > a[aria-current='page'] { color: var(--canv
 }
 .study-clock-button { margin-top: 6px; min-height: 46px; min-width: 168px; }
 .study-clock .study-clock-result { font-size: .875rem; color: var(--green-deep); }
+.study-timer-setup, .study-timer-duration { display: grid; justify-items: center; gap: 10px; }
+.study-timer-duration { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.study-timer-duration legend { padding: 0; margin: 0 auto 8px; color: var(--muted); font-size: .875rem; }
+.study-timer-actions, .study-timer-custom { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.study-timer-actions .btn[aria-pressed='true'] { border-color: var(--blue-bright); color: var(--blue-bright); }
+.study-timer-custom label { display: grid; gap: 4px; text-align: left; font-size: .875rem; }
+.study-timer-custom input { max-width: 7rem; }
 .study-quick-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 20px 0 0; }
 .study-quick-stats dt { font-size: .83rem; color: var(--muted); }
 .study-quick-stats dd { margin: 5px 0 0; font-size: clamp(.95rem, 3.5vw, 1.17rem); font-weight: 700; }

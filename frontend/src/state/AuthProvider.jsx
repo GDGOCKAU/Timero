@@ -1,62 +1,79 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { DEPARTMENTS, departmentById } from '../data/config'
-import { CURRENT_USER_ID, MEMBERS } from '../data/mockData'
+import { ClerkProvider, useAuth as useClerkAuth } from '@clerk/react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { DEPARTMENTS } from '../data/config'
+import { createStudySpaceApi, departmentIdFor } from './studySpaceApi'
 
-const KEY = 'gdg-study-local-profiles'
 const AuthContext = createContext(null)
-const defaults = Object.fromEntries(MEMBERS.map(member => [member.id, {
-  userId: member.id, displayName: member.name, departmentId: member.departmentId,
-  avatarId: { maya: 'avatar-night', omar: 'avatar-focus' }[member.id],
-  titleId: { maya: 'title-owl', omar: 'title-builder' }[member.id],
-}]))
-function load() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY))
-    if (saved?.profiles) return { ...saved, profiles: { ...defaults, ...saved.profiles } }
-    const prior = JSON.parse(localStorage.getItem('gdg-study-auth-prototype'))
-    if (prior?.displayName && departmentById(prior.departmentId)) {
-      return { selected: CURRENT_USER_ID, profiles: { ...defaults, [CURRENT_USER_ID]: {
-        ...defaults[CURRENT_USER_ID], displayName: prior.displayName, departmentId: prior.departmentId,
-      } } }
-    }
-  } catch { /* Use the fictional roster. */ }
-  return { selected: null, profiles: defaults }
-}
+const cookieSession = async () => null
+const emptyProfile = { userId: null, displayName: '', departmentId: 'tech' }
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 export function AuthProvider({ children }) {
-  const [state, setState] = useState(load)
-  useEffect(() => { localStorage.setItem(KEY, JSON.stringify(state)) }, [state])
-  const api = useMemo(() => {
-    const profile = state.profiles[state.selected] ?? state.profiles[CURRENT_USER_ID]
-    return {
-      profile, loggedIn: Boolean(state.selected), departments: DEPARTMENTS,
-      members: Object.values(state.profiles).map(p => ({
-        ...p, id: p.userId, name: p.displayName,
-      })),
-      login: (identifier) => {
-        const match = Object.values(state.profiles).find(p =>
-          p.userId === identifier || (p.email && p.email === identifier.trim().toLowerCase()))
-        if (!match) return false
-        setState(s => ({ ...s, selected: match.userId }))
-        return true
-      },
-      register: ({ name, email, departmentId }) => {
-        const address = email.trim().toLowerCase()
-        if (!name.trim() || !departmentById(departmentId) ||
-            Object.values(state.profiles).some(p => p.email === address)) return false
-        const userId = crypto.randomUUID()
-        setState(s => ({ selected: userId, profiles: { ...s.profiles, [userId]: {
-          userId, displayName: name.trim(), email: address, departmentId,
-        } } }))
-        return true
-      },
-      update: (changes) => setState(s => ({ ...s, profiles: {
-        ...s.profiles, [profile.userId]: { ...s.profiles[profile.userId], ...changes },
-      } })),
-      logout: () => setState(s => ({ ...s, selected: null })),
+  const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+  if (!publishableKey) return <MemberProvider getToken={cookieSession}>{children}</MemberProvider>
+  const satellite = import.meta.env.VITE_CLERK_IS_SATELLITE === 'true'
+  return <ClerkProvider publishableKey={publishableKey} isSatellite={satellite} satelliteAutoSync={satellite}
+    domain={import.meta.env.VITE_CLERK_DOMAIN || undefined} signInUrl={import.meta.env.VITE_CLERK_SIGN_IN_URL || undefined}>
+    <ClerkSession>{children}</ClerkSession>
+  </ClerkProvider>
+}
+
+function ClerkSession({ children }) {
+  const { getToken, isLoaded, sessionId } = useClerkAuth()
+  return <MemberProvider key={sessionId ?? 'guest'} ready={isLoaded} getToken={getToken}>{children}</MemberProvider>
+}
+
+export function MemberProvider({ getToken, ready = true, base = import.meta.env.VITE_TIMERO_API_URL, children }) {
+  const tokenProvider = useRef(getToken)
+  tokenProvider.current = getToken
+  const api = useMemo(() => createStudySpaceApi(() => tokenProvider.current(), base), [base])
+  const [overview, setOverview] = useState(null)
+  const [error, setError] = useState(null)
+  const sequence = useRef(0)
+
+  const refresh = useCallback(async signal => {
+    const id = ++sequence.current
+    try {
+      const data = await api(`?zone=${encodeURIComponent(zone)}`, { signal })
+      if (id === sequence.current && !signal?.aborted) {
+        setOverview({ ...data, receivedAt: performance.now() })
+        setError(null)
+      }
+      return data
+    } catch (failure) {
+      if (id === sequence.current && !signal?.aborted) {
+        if ([401, 403].includes(failure.status)) setOverview(null)
+        setError(failure)
+      }
+      throw failure
     }
-  }, [state])
-  return <AuthContext.Provider value={api}>{children}</AuthContext.Provider>
+  }, [api])
+
+  useEffect(() => {
+    if (!ready) return
+    const controller = new AbortController()
+    const sync = () => { if (!document.hidden) void refresh(controller.signal).catch(() => {}) }
+    void refresh(controller.signal).catch(() => {})
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      controller.abort()
+      sequence.current += 1
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [ready, refresh])
+
+  const members = useMemo(() => {
+    const totals = new Map(overview?.standings.overall.members.map(row => [row.publicId, row.elapsedMs / 60000]))
+    return (overview?.members ?? []).map(row => ({
+      id: row.publicId, userId: row.publicId, name: row.name, displayName: row.name,
+      departmentId: departmentIdFor(row.departmentCode), titleId: row.titleId,
+      totalMinutes: totals.get(row.publicId) ?? 0,
+    }))
+  }, [overview])
+  const profile = members.find(member => member.id === overview?.currentMemberId) ?? emptyProfile
+  return <AuthContext.Provider value={{ profile, members, departments: DEPARTMENTS, api, overview, refresh, error }}>
+    {children}
+  </AuthContext.Provider>
 }
 
 export function useAuth() {

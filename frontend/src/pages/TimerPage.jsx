@@ -1,6 +1,10 @@
+import { useState } from 'react'
+import { DURATIONS } from '../data/config'
 import { useStudy } from '../state/StudyProvider'
 import { useWorld } from '../state/WorldProvider'
 import { formatStopwatch, formatStudyTime, personalStudyProgress } from '../state/studyLogic'
+
+const maxSeconds = 2147483647
 
 export function TimerPage() {
   const study = useStudy()
@@ -8,7 +12,15 @@ export function TimerPage() {
   const { todayMinutes, totalMinutes, streak } = study.stats
   const progress = personalStudyProgress(totalMinutes)
   const nextLevel = progress.level + 1
-  const active = Boolean(study.active)
+  const [duration, setDuration] = useState(10)
+  const [customDuration, setCustomDuration] = useState('30')
+  const [unit, setUnit] = useState('minutes')
+  const custom = duration === 'custom'
+  const plannedSeconds = custom ? Number(customDuration) * (unit === 'hours' ? 3600 : 60) : duration * 60
+  const validDuration = Number.isInteger(plannedSeconds) && plannedSeconds > 0 && plannedSeconds <= maxSeconds
+  const status = study.active?.status
+  const remaining = study.active ? study.remainingMs : validDuration ? plannedSeconds * 1000 : 0
+  const displayMs = status === 'pending' ? study.active.elapsedMs : Math.ceil(remaining / 1000) * 1000
 
   return <main className="page study-timer-page">
     <section className="card study-timer-card">
@@ -40,14 +52,49 @@ export function TimerPage() {
       <div className="study-clock">
         <h1>Study Timer</h1>
         <p>Every minute helps your world grow.</p>
-        <p className="study-clock-digits" role="timer">{formatStopwatch(study.elapsedMs).replaceAll(':', ' : ')}</p>
+        <p className="study-clock-digits" role="timer">{formatStopwatch(displayMs).replaceAll(':', ' : ')}</p>
         <p>Hours · Minutes · Seconds</p>
-        <button type="button" className="btn btn-primary study-clock-button"
-          onClick={active ? study.completeSession : () => study.startSession()}
-          disabled={!active && study.hasActiveSession}>
-          {active ? 'Stop Studying' : 'Start Studying'}
-        </button>
-        {study.completion && <p className="study-clock-result" role="status">Saved {formatStopwatch(study.completion.elapsedMinutes * 60000)} · +{study.completion.points} pts</p>}
+        {!status ? <form className="study-timer-setup" onSubmit={event => {
+          event.preventDefault()
+          if (validDuration) void study.startSession(plannedSeconds)
+        }}>
+          <fieldset className="study-timer-duration" disabled={study.working}>
+            <legend>Study duration</legend>
+            <div className="study-timer-actions">
+              {DURATIONS.map(preset => <button type="button" className="btn btn-secondary" key={preset}
+                aria-pressed={duration === preset} onClick={() => setDuration(preset)}>{preset} min</button>)}
+              <button type="button" className="btn btn-secondary" aria-pressed={custom}
+                onClick={() => setDuration('custom')}>Custom</button>
+            </div>
+            {custom && <div className="study-timer-custom">
+              <label>Duration <input type="number" min="1" max={Math.floor(maxSeconds / (unit === 'hours' ? 3600 : 60))}
+                step="1" required value={customDuration} onChange={event => setCustomDuration(event.target.value)} /></label>
+              <label>Unit <select value={unit} onChange={event => setUnit(event.target.value)}>
+                <option value="minutes">Minutes</option>
+                <option value="hours">Hours</option>
+              </select></label>
+            </div>}
+          </fieldset>
+          <button type="submit" className="btn btn-primary study-clock-button"
+            disabled={!study.ready || !validDuration || study.working}>Start Studying</button>
+        </form> : status === 'pending' ? <>
+          <p role="status">Time studied. Save or discard this session.</p>
+          <div className="study-timer-actions">
+            <button type="button" className="btn btn-primary study-clock-button"
+              onClick={() => study.changeSession('save')} disabled={study.working}>Save Session</button>
+            <button type="button" className="btn btn-secondary study-clock-button"
+              onClick={() => study.changeSession('discard')} disabled={study.working}>Discard</button>
+          </div>
+        </> : <div className="study-timer-actions">
+          <button type="button" className="btn btn-primary study-clock-button"
+            onClick={() => study.changeSession(status === 'paused' ? 'resume' : 'pause')}
+            disabled={study.working}>{status === 'paused' ? 'Resume Studying' : 'Stop Studying'}</button>
+          <button type="button" className="btn btn-secondary study-clock-button"
+            onClick={() => study.changeSession('end')} disabled={study.working}>End Session</button>
+        </div>}
+        {(study.error || study.completion) && <p className="study-clock-result" role="status">
+          {study.error ? study.error.message : `Saved ${formatStopwatch(study.completion.elapsedMinutes * 60000)} · +${study.completion.points} pts`}
+        </p>}
       </div>
 
       <dl className="study-quick-stats">

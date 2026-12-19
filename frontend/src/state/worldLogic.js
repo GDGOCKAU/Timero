@@ -62,21 +62,31 @@ export function devuProgressRatio(hours) {
 }
 
 export function departmentRankings(sessions) {
-  return DEPARTMENTS.map((dept) => {
-    const hours = departmentStudyHours(sessions, dept.id)
+  return departmentRankingsFromTotals(DEPARTMENTS.map(dept => {
     const departmentSessions = sessions.filter(s => s.status === 'completed' &&
       (s.departmentId ?? memberById(s.userId)?.departmentId) === dept.id)
-    const participants = new Set(
-      departmentSessions.map(s => s.userId),
-    )
     return {
-      ...dept,
-      hours,
+      id: dept.id,
+      minutes: departmentStudyMinutes(sessions, dept.id),
       points: departmentSessions.reduce((sum, s) => sum + s.points, 0),
+      participants: new Set(departmentSessions.map(s => s.userId)).size,
+    }
+  }))
+}
+
+export function departmentRankingsFromTotals(totals) {
+  const byId = new Map(totals.map(row => [row.id, row]))
+  return DEPARTMENTS.map(dept => {
+    const total = byId.get(dept.id)
+    const minutes = total?.minutes ?? 0
+    const hours = minutes / 60
+    return {
+      ...dept, minutes,
+      hours,
+      points: total?.points ?? 0,
       ...constructionProgress(hours, dept.targetHours),
-      minutes: hours * 60,
       devuStage: devuStageFromHours(hours),
-      participantCount: participants.size,
+      participantCount: total?.participants ?? 0,
     }
   }).sort((a, b) => b.hours - a.hours)
 }
@@ -100,10 +110,14 @@ export function personalDepartmentHours(sessions, userId, departmentId) {
 }
 
 export function personalCampusState(sessions, userId, departmentId) {
-  const totalMinutes = personalStudyMinutes(sessions, userId)
+  return personalCampusFromMinutes(personalStudyMinutes(sessions, userId), userId,
+    departmentId ?? memberById(userId)?.departmentId)
+}
+
+export function personalCampusFromMinutes(totalMinutes, userId, departmentId) {
   const studyProgress = personalStudyProgress(totalMinutes)
   const totalHours = totalMinutes / 60
-  const homeDept = departmentId ?? memberById(userId)?.departmentId ?? 'tech'
+  const homeDept = departmentId ?? 'tech'
   const departments = DEPARTMENTS.map((dept) => {
     const hours = dept.id === homeDept ? totalHours : 0
     return {

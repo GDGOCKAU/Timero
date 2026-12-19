@@ -79,10 +79,18 @@ function PlacementForm({ moving }) {
 
 function VisitedCampus({ member }) {
   const world = useWorld()
+  const { loadWorld } = world
   const [selection, setSelection] = useState(null)
   const heading = useRef(null)
   useEffect(() => { heading.current?.focus() }, [])
+  useEffect(() => {
+    const controller = new AbortController()
+    loadWorld(member.id, controller.signal)
+    return () => controller.abort()
+  }, [member.id, loadWorld])
 
+  if (world.worldUnavailable(member.id)) return <main className="page"><h1>World unavailable</h1>
+    <Link className="btn btn-secondary" to="/study/personal-world">Back to My World</Link></main>
   const { departments, homeDept, totalHours, studyProgress } = world.personalCampusFor(member.id)
   const title = objectById(member.titleId)?.name
   const items = world.ownedItemsFor(member.id)

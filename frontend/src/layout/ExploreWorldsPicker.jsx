@@ -3,13 +3,10 @@ import { Link } from 'react-router-dom'
 import { MemberAvatar } from '../components/MemberAvatar'
 import { departmentById } from '../data/config'
 import { useAuth } from '../state/AuthProvider'
-import { useStudy } from '../state/StudyProvider'
 import { formatStudyTime, personalStudyProgress } from '../state/studyLogic'
-import { personalStudyMinutes } from '../state/worldLogic'
 
 export function ExploreWorldsPicker() {
   const { members, profile } = useAuth()
-  const { sessions } = useStudy()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const container = useRef(null)
@@ -58,7 +55,7 @@ export function ExploreWorldsPicker() {
         <ul className="study-explore-list">
           {students.map(member => {
             const dept = departmentById(member.departmentId)
-            const progress = personalStudyProgress(personalStudyMinutes(sessions, member.id))
+            const progress = personalStudyProgress(member.totalMinutes)
             return <li key={member.id}><Link to={`/study/personal-world/${encodeURIComponent(member.id)}`} onClick={() => setOpen(false)}>
               <MemberAvatar member={member} />
               <span className="study-explore-student">
