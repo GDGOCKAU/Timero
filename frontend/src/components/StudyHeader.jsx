@@ -1,4 +1,6 @@
-import { ChartBarIcon, ClockIcon, MoonIcon, StarIcon, SunIcon, TranslateIcon } from '@phosphor-icons/react'
+import {
+  ChartBarIcon, ClockIcon, GlobeHemisphereWestIcon, MoonIcon, StarIcon, SunIcon, TranslateIcon,
+} from '@phosphor-icons/react'
 import { NavLink } from 'react-router-dom'
 import { useTheme } from '../state/ThemeProvider'
 import { GdgLogo } from './GdgLogo'
@@ -16,6 +18,7 @@ export function StudyHeader({ t, language, toggleLanguage }) {
       <nav className="study-nav" aria-label={t.navigation}>
         <NavLink to="/study/timer"><ClockIcon aria-hidden="true" />{t.timer}</NavLink>
         <NavLink to="/study/leaderboard"><ChartBarIcon aria-hidden="true" />{t.leaderboard}</NavLink>
+        <NavLink to="/study/worlds"><GlobeHemisphereWestIcon aria-hidden="true" />{t.worlds}</NavLink>
       </nav>
       <div className="header-actions">
         <button type="button" className="header-button language-button" onClick={toggleLanguage}

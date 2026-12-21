@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { focusModes, readTimerSetting, writeTimerSetting } from './timerSettings'
 
+const breakChangeEvent = 'timero:break-change'
+
 export function useStudyBreak(key, { sessionId = null, mode = null, minutes = focusModes.pomodoro.rest, standalone = false } = {}) {
   const [rest, setRest] = useState(() => readTimerSetting(key))
   const [now, setNow] = useState(() => Date.now())
@@ -13,12 +15,16 @@ export function useStudyBreak(key, { sessionId = null, mode = null, minutes = fo
   useEffect(() => {
     if (!key) return
     const sync = event => {
-      if (event.key !== key) return
+      if ((event.key ?? event.detail) !== key) return
       setNow(Date.now())
       setRest(readTimerSetting(key))
     }
     window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
+    window.addEventListener(breakChangeEvent, sync)
+    return () => {
+      window.removeEventListener('storage', sync)
+      window.removeEventListener(breakChangeEvent, sync)
+    }
   }, [key])
 
   useEffect(() => {
@@ -42,6 +48,8 @@ export function useStudyBreak(key, { sessionId = null, mode = null, minutes = fo
     setNow(Date.now())
     setRest(value)
     writeTimerSetting(key, value)
+    // Other hook instances in this tab (e.g. the session alerts) follow the change.
+    window.dispatchEvent(new CustomEvent(breakChangeEvent, { detail: key }))
   }
 
   function end() {

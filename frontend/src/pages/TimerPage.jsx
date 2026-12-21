@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowsInIcon, ArrowsOutIcon, CheckIcon, ClockIcon, CoffeeIcon, CrosshairIcon, PauseIcon, PlayIcon,
-  SlidersHorizontalIcon, SparkleIcon, SquareIcon, StarIcon, TimerIcon,
+  ArrowsInIcon, ArrowsOutIcon, CheckIcon, ClockIcon, CoffeeIcon, CornersOutIcon, CrosshairIcon, PauseIcon,
+  PictureInPictureIcon, PlayIcon, SlidersHorizontalIcon, SparkleIcon, SquareIcon, StarIcon, TimerIcon,
 } from '@phosphor-icons/react'
 import { AccessMessage } from '../components/AccessMessage'
 import { BrandRule, PointsSummary, StudyHeader } from '../components/StudyHeader'
 import { GdgLogo } from '../components/GdgLogo'
 import { useStudy } from '../state/StudyProvider'
-import { clockTime, focusModes, maxSeconds, readTimerSetting, writeTimerSetting } from './timerSettings'
+import {
+  clockTime, focusModes, maxSeconds, readTimerSetting, standaloneBreakKey, writeTimerSetting,
+} from './timerSettings'
 import { useStudyBreak } from './useStudyBreak'
 
 const durations = [10, 30, 50]
 const modes = [['timer', ClockIcon], ['pomodoro', TimerIcon], ['deep', CrosshairIcon], ['breakBlock', CoffeeIcon]]
 const breakOptions = [[focusModes.pomodoro.rest, 'shortBreak'], [focusModes.deep.rest, 'longBreak']]
-const standaloneBreakKey = 'timero:standalone-break'
 const maxHours = Math.floor(maxSeconds / 3600)
 
 function constrainDurationPart(value, max) {
@@ -26,7 +27,7 @@ export function TimerPage(props) {
   return <StudyTimer key={study.memberId ?? 'guest'} study={study} {...props} />
 }
 
-function StudyTimer({ study, t, language, toggleLanguage }) {
+function StudyTimer({ study, t, language, toggleLanguage, focusHidden = false, setFocusHidden = () => {} }) {
   const sessionKey = study.memberId ? 'timero:session:' + study.memberId : null
   const breakKey = study.memberId ? 'timero:break:' + study.memberId : null
   const [sessionDetails, setSessionDetails] = useState(() => readTimerSetting(sessionKey))
@@ -40,6 +41,7 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
   const [duration, setDuration] = useState(10)
   const [hours, setHours] = useState('0')
   const [minutes, setMinutes] = useState('30')
+  const [hoursCapped, setHoursCapped] = useState(false)
   const [notice, setNotice] = useState(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [continuing, setContinuing] = useState(false)
@@ -107,6 +109,16 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
     if (!inSession && !study.working && fullscreen) void document.exitFullscreen().catch(() => {})
   }, [inSession, study.working, fullscreen])
 
+  // A minimized focus screen only applies to the session that was running.
+  useEffect(() => {
+    if (study.ready && !inSession && !study.working && focusHidden) setFocusHidden(false)
+  }, [study.ready, inSession, study.working, focusHidden, setFocusHidden])
+
+  function minimizeFocus() {
+    if (fullscreen) void document.exitFullscreen().catch(() => {})
+    setFocusHidden(true)
+  }
+
   function openFullscreen() {
     if (document.fullscreenEnabled && !document.fullscreenElement) {
       void surface.current?.requestFullscreen().catch(() => {})
@@ -115,6 +127,8 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
 
   function changeHours(event) {
     const value = constrainDurationPart(event.target.value, maxHours)
+    // Show the limit only when the typed value was above it and got capped.
+    setHoursCapped(event.target.value !== '' && Number(event.target.value) > maxHours)
     setHours(value)
     if (Number(value) === maxHours) setMinutes('0')
   }
@@ -122,6 +136,7 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
   async function startFocus(durationSeconds, nextMode) {
     const result = await study.startSession(durationSeconds, nextMode)
     if (result?.session?.status !== 'running') return
+    setFocusHidden(false)
     setNotice(null)
     setMode(result.session.mode ?? nextMode)
   }
@@ -130,6 +145,7 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
     event.preventDefault()
     if (breakSelected) {
       setNotice(null)
+      setFocusHidden(false)
       standaloneBreak.start()
       return
     }
@@ -188,16 +204,29 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
       || onBreak && serverBreak?.status === 'running')
     const busy = study.working || continuing
 
-    return <div className="timer-app" ref={surface}>
-      <main className="focus-view" data-phase={phase} data-scene={restStage ? 'break' : 'focus'} data-paused={paused}>
-        <FocusBackdrop emblem calm={restStage} />
-        {document.fullscreenEnabled && <button className="header-button focus-fullscreen" type="button"
-          onClick={fullscreen ? () => document.exitFullscreen().catch(() => {}) : openFullscreen}
-          aria-label={fullscreen ? t.exitFullscreen : t.enterFullscreen}>
-          {fullscreen ? <ArrowsInIcon aria-hidden="true" /> : <ArrowsOutIcon aria-hidden="true" />}
-        </button>}
+    const FocusSurface = focusHidden ? 'section' : 'main'
+    const Heading = focusHidden ? 'h2' : 'h1'
+    const focusView = <FocusSurface className="focus-view" data-phase={phase} data-scene={restStage ? 'break' : 'focus'}
+      data-paused={paused} data-docked={focusHidden} aria-label={focusHidden ? t.activeSession : undefined}>
+        <FocusBackdrop emblem={!focusHidden} calm={restStage} />
+        <div className="focus-controls">
+          {focusHidden ? <button className="header-button" type="button" onClick={() => setFocusHidden(false)}
+            aria-label={t.showFocus} title={t.showFocus}>
+            <CornersOutIcon aria-hidden="true" />
+          </button> : <>
+            <button className="header-button" type="button" onClick={minimizeFocus}
+              aria-label={t.hideFocus} title={t.hideFocus}>
+              <PictureInPictureIcon aria-hidden="true" />
+            </button>
+            {document.fullscreenEnabled && <button className="header-button" type="button"
+              onClick={fullscreen ? () => document.exitFullscreen().catch(() => {}) : openFullscreen}
+              aria-label={fullscreen ? t.exitFullscreen : t.enterFullscreen}>
+              {fullscreen ? <ArrowsInIcon aria-hidden="true" /> : <ArrowsOutIcon aria-hidden="true" />}
+            </button>}
+          </>}
+        </div>
         <div className="focus-content">
-          {!hourlyPrompt && <h1 className="focus-status" ref={heading} tabIndex={-1}><i aria-hidden="true" />{title}</h1>}
+          {!hourlyPrompt && <Heading className="focus-status" ref={heading} tabIndex={-1}><i aria-hidden="true" />{title}</Heading>}
           <FocusClock milliseconds={milliseconds} total={total} t={t} review={review} ring={restStage} />
           {review && <p className="review-prompt">{t.review}</p>}
           {hourlyPrompt ? <section className="hourly-reminder" role="dialog"
@@ -206,7 +235,7 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
               <span className="hourly-reminder-icon"><SparkleIcon weight="duotone" aria-hidden="true" /></span>
               <div>
                 <p id="hourly-reminder-milestone" className="hourly-reminder-milestone">{t.hourOfFocus}</p>
-                <h1 id="hourly-reminder-heading" ref={heading} tabIndex={-1}>{t.hourlyBreakTitle}</h1>
+                <Heading id="hourly-reminder-heading" ref={heading} tabIndex={-1}>{t.hourlyBreakTitle}</Heading>
                 <p id="hourly-reminder-prompt" className="hourly-reminder-prompt">{t.hourlyBreakPrompt}</p>
               </div>
             </div>
@@ -255,8 +284,20 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
           {settling && <p className="timer-message" role="status">{study.checkpointDue ? t.pausingForBreak : t.settling}</p>}
           {study.error && !usingStandalone && (!onBreak || serverBreak) && <p className="timer-message" role="alert">{t.actionError}</p>}
         </div>
+      </FocusSurface>
+
+    if (focusHidden) return <div className="timer-app" ref={surface}>
+      <StudyHeader t={t} language={language} toggleLanguage={toggleLanguage} />
+      <main className="timer-workspace">
+        <div className="timer-intro workspace-heading">
+          <div><BrandRule /><h1>{t.title}</h1><p>{t.description}</p></div>
+          <PointsSummary points={study.points} t={t} language={language} />
+        </div>
+        {focusView}
       </main>
     </div>
+
+    return <div className="timer-app" ref={surface}>{focusView}</div>
   }
 
   return <div className="timer-app" ref={surface}>
@@ -314,9 +355,15 @@ function StudyTimer({ study, t, language, toggleLanguage }) {
             </div>
             {custom && <div className="custom-fields">
               <div>
-                <label htmlFor="custom-hours">{t.hours}</label>
+                <div className="custom-label">
+                  <label htmlFor="custom-hours">{t.hours}</label>
+                  <span className="field-limit" id="custom-hours-limit" role="status">
+                    {hoursCapped && t.maxHoursLimit(maxHours)}
+                  </span>
+                </div>
                 <input id="custom-hours" type="number" inputMode="numeric" min="0" max={maxHours} step="1"
-                  placeholder="0" value={hours} onChange={changeHours} />
+                  placeholder="0" value={hours} onChange={changeHours} aria-invalid={hoursCapped || undefined}
+                  aria-describedby={hoursCapped ? 'custom-hours-limit' : undefined} />
               </div>
               <div>
                 <label htmlFor="custom-minutes">{t.minutes}</label>

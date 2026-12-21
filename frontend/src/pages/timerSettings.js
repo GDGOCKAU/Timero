@@ -1,4 +1,6 @@
 export const maxSeconds = 6 * 60 * 60
+export const standaloneBreakKey = 'timero:standalone-break'
+export const focusHiddenKey = 'timero:focus-hidden'
 export const focusModes = {
   pomodoro: { work: 25, rest: 5 },
   deep: { work: 50, rest: 10 },
@@ -48,8 +50,12 @@ export const copy = {
     pointsRule: 'Earn 1 point for every 25 minutes in a saved session.',
     shortHour: 'h', shortMinute: 'm', seconds: 'Seconds',
     enterFullscreen: 'Enter full screen', exitFullscreen: 'Exit full screen',
+    hideFocus: 'Minimize focus', showFocus: 'Back to focus', activeSession: 'Current session',
+    worlds: 'Worlds', worldsDescription: 'Your own campus, built from your study time.',
+    worldsPreview: 'Personal World preview', worldsComingSoon: 'Coming soon in Version 2',
+    worldsEarnPoints: 'Earn points to improve your world.',
     duration: 'Study duration', min: 'min', custom: 'Custom',
-    minutes: 'Minutes', hours: 'Hours',
+    minutes: 'Minutes', hours: 'Hours', maxHoursLimit: hours => `Max ${hours} hours`,
     focusBlock: 'Focus', breakBlock: 'Break', start: 'Start focus', ready: 'Ready to focus',
     working: 'Focus session', paused: 'Focus paused', pause: 'Pause', resume: 'Resume',
     end: 'End session', complete: 'Focus complete', ended: 'Session ended',
@@ -84,8 +90,12 @@ export const copy = {
     pointsRule: 'تكسب نقطة لكل ٢٥ دقيقة في الجلسة المحفوظة.',
     shortHour: 'س', shortMinute: 'د', seconds: 'ثوانٍ',
     enterFullscreen: 'ملء الشاشة', exitFullscreen: 'الخروج من ملء الشاشة',
+    hideFocus: 'تصغير وضع التركيز', showFocus: 'العودة للتركيز', activeSession: 'الجلسة الحالية',
+    worlds: 'العوالم', worldsDescription: 'حرمك الجامعي الخاص، يُبنى من وقت مذاكرتك.',
+    worldsPreview: 'معاينة العالم الشخصي', worldsComingSoon: 'قريبًا في الإصدار الثاني',
+    worldsEarnPoints: 'اجمع النقاط لتطوير عالمك.',
     duration: 'مدة المذاكرة', min: 'د', custom: 'مخصّص',
-    minutes: 'دقائق', hours: 'ساعات',
+    minutes: 'دقائق', hours: 'ساعات', maxHoursLimit: hours => `الحد الأقصى ${hours.toLocaleString('ar')} ساعات`,
     focusBlock: 'تركيز', breakBlock: 'راحة', start: 'ابدأ التركيز', ready: 'جاهز للتركيز',
     working: 'جلسة تركيز', paused: 'التركيز متوقف مؤقتًا', pause: 'إيقاف مؤقت', resume: 'استئناف',
     end: 'إنهاء الجلسة', complete: 'اكتملت جلسة التركيز', ended: 'انتهت الجلسة',
