@@ -118,12 +118,6 @@ button:disabled { cursor: default; }
   place-items: center;
 }
 
-[data-theme='dark'] .brand-icon {
-  padding: 0.38rem;
-  background: #fff;
-  border-radius: 0.42rem;
-}
-
 .brand-name {
   display: grid;
   line-height: 1.2;
